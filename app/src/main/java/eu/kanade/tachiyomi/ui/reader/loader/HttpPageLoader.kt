@@ -45,7 +45,8 @@ internal class HttpPageLoader(
     private val imageUrlLock = Mutex()
     private val leaseLock = Any()
     private val imageLeases = mutableMapOf<Int, TtlDiskCache.Lease>()
-    private var retainedPages = 0..8
+    private val prefetchPolicy = AdaptivePrefetchPolicy()
+    private var retainedPages = 0..AdaptivePrefetchPolicy.BASE_RETAIN_AHEAD
     private var recycled = false
 
     /** The page being read, which downloads are planned around. */
@@ -91,7 +92,9 @@ internal class HttpPageLoader(
 
     override fun onPageSelected(page: ReaderPage) {
         selectedIndex = page.index
-        retainPagesAround(page.index)
+        val plan = synchronized(leaseLock) {
+            prefetchPolicy.onPageSelected(page.index).also { applyRetentionWindowLocked(it.retainWindow) }
+        }
         scope.launch {
             requeueIfNeeded(page)
             synchronized(chunkProcessLock) {
@@ -100,8 +103,13 @@ internal class HttpPageLoader(
                 // Planning the chunks walks the whole chapter, so don't make the page being read wait on it
                 launchLoadOnce(page)
                 // Alone in the first chunk, so it has the connection to itself and shows sooner
-                chapter.pages.orEmpty().loadByRollingChunked(page.index, 1, 5) { chunks ->
-                    val continueLoading = chunks.take(3).flatten().map { it.index }.toSet()
+                chapter.pages.orEmpty().loadByRollingChunked(
+                    page.index,
+                    1,
+                    plan.chunkEndSize,
+                    plan.direction,
+                ) { chunks ->
+                    val continueLoading = chunks.take(plan.keepChunksCount).flatten().map { it.index }.toSet()
                     // Not removed: a cancelled download keeps its page's status until it ends, so a new one queues
                     // behind it
                     downloadJobs.filterKeys { it !in continueLoading }.values.forEach { it.cancel() }
@@ -129,14 +137,18 @@ internal class HttpPageLoader(
 
     private fun retainPagesAround(index: Int) {
         synchronized(leaseLock) {
-            retainedPages = (index - 3)..(index + 8)
-            val iterator = imageLeases.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                if (entry.key !in retainedPages) {
-                    entry.value.close()
-                    iterator.remove()
-                }
+            applyRetentionWindowLocked(prefetchPolicy.currentPlan(index).retainWindow)
+        }
+    }
+
+    private fun applyRetentionWindowLocked(window: IntRange) {
+        retainedPages = window
+        val iterator = imageLeases.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in retainedPages) {
+                entry.value.close()
+                iterator.remove()
             }
         }
     }
@@ -233,24 +245,19 @@ internal class HttpPageLoader(
         index: Int,
         chunkStartSize: Int,
         chunkEndSize: Int,
+        direction: Int = 1,
         onNewChunks: (List<List<ReaderPage>>) -> Unit = {},
     ) {
         val items = this
         // When loading ahead isn't allowed, only the pages around the one being read load
-        val window = if (canLoadAhead()) items.indices else (index - 1)..(index + LIMITED_PAGES_AHEAD)
-        val chunks = buildList {
-            items.getOrNull(index)?.let(::add)
-            // Next before previous, as reading goes forward
-            items.getOrNull(index + 1)?.let(::add)
-            items.getOrNull(index - 1)?.let(::add)
-            // `items.lastIndex`, not the list being built, whose lastIndex is at most 2 here
-            if (index < items.lastIndex - 1) {
-                items.subList(index + 2, items.size).let(::addAll)
-            }
-            if (index > 1) {
-                items.subList(0, index - 1).reversed().let(::addAll)
-            }
+        val window = if (canLoadAhead()) {
+            items.indices
+        } else if (direction >= 0) {
+            (index - 1)..(index + LIMITED_PAGES_AHEAD)
+        } else {
+            (index - LIMITED_PAGES_AHEAD)..(index + 1)
         }
+        val chunks = prefetchPolicy.orderPages(items, index, direction)
             .filter { it.index in window }
             .rollingChunked(chunkStartSize, chunkEndSize)
 

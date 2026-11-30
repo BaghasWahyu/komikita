@@ -69,6 +69,7 @@ import java.io.FilterInputStream
 import java.lang.ref.WeakReference
 import java.util.TreeSet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -111,9 +112,12 @@ open class WebGpuViewer(
 
     protected val scope = MainScope()
 
-    // Dedicated thread for decode worker to avoid blocking Dispatchers.Default pool
-    private val decodeExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "WebGpuViewer-Decode").apply { isDaemon = true }
+    // Bounded multi-thread decode pool sized to half of available cores to accelerate webtoon
+    // scrolling while capping concurrent decoded frame memory.
+    private val decodeWorkerCount = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+    private val decodeThreadSeq = AtomicInteger(0)
+    private val decodeExecutor = Executors.newFixedThreadPool(decodeWorkerCount) { r ->
+        Thread(r, "WebGpuViewer-Decode-${decodeThreadSeq.incrementAndGet()}").apply { isDaemon = true }
     }
     private val decodeDispatcher = decodeExecutor.asCoroutineDispatcher()
 
@@ -137,8 +141,8 @@ open class WebGpuViewer(
 
     private val pageCache = LinkedHashMap<PageKey, ViewerPage>()
 
-    // Processed LIFO - last added is highest priority.
-    private val decodeQueue = ArrayDeque<ViewerReaderPage>()
+    // Min-heap ordered by on-screen visibility, priority flag, and distance to currentPage.
+    private val decodeQueue = PageDecodeQueue<ViewerReaderPage>()
 
     // Each page's loader.loadPage call, which suspends until cancelled; cancelling drops its
     // still-queued downloads from the loader. Under [lock].
@@ -200,17 +204,23 @@ open class WebGpuViewer(
         when (page.state) {
             PageState.IDLE -> {
                 page.state = PageState.QUEUED
-                if (prioritize) {
-                    decodeQueue.addLast(page)
-                } else {
-                    decodeQueue.addFirst(page)
-                }
+                decodeQueue.enqueue(
+                    item = page,
+                    chapterId = page.page.chapter.chapter.id,
+                    pageIndex = page.page.index,
+                    prioritized = prioritize,
+                )
                 lock.notify()
             }
 
             PageState.QUEUED -> {
-                if (prioritize && decodeQueue.remove(page)) {
-                    decodeQueue.addLast(page)
+                if (prioritize) {
+                    decodeQueue.enqueue(
+                        item = page,
+                        chapterId = page.page.chapter.chapter.id,
+                        pageIndex = page.page.index,
+                        prioritized = true,
+                    )
                 }
             }
 
@@ -219,52 +229,59 @@ open class WebGpuViewer(
     }
 
     init {
-        scope.launch(decodeDispatcher) {
-            try {
-                while (!destroyed) {
-                    // Popped, vetted and marked under one acquisition - no window for an eviction.
-                    val page = synchronized(lock) {
-                        while (decodeQueue.isEmpty()) {
-                            if (destroyed) return@launch
-                            lock.wait()
-                        }
-                        val candidate = decodeQueue.removeLast()
-                        if (pageInCache(candidate) && !candidate.isDecoded) {
-                            candidate.apply { state = PageState.DECODING }
-                        } else {
-                            if (pageInCache(candidate)) candidate.state = PageState.IDLE
-                            null
-                        }
-                    } ?: continue
-
-                    try {
-                        decodeReaderPage(page)
-                    } catch (e: CancellationException) {
-                        // Caught below, the loop would park in wait() on a dead scope.
-                        throw e
-                    } catch (e: Throwable) {
-                        if (e !is Exception && e !is OutOfMemoryError) throw e
-                        logcat(LogPriority.ERROR, e) { "decodeReaderPage: ${e.message}" }
-                        synchronized(lock) {
-                            if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
-                                val oldImagePage = page.imagePage
-                                page.imagePage = ErrorPage(this@WebGpuViewer, page, e)
-                                page.preview = null
-                                page.state = PageState.IDLE
-                                cleanupImage(oldImagePage)
-                                page.imagePage.invalidate()
+        repeat(decodeWorkerCount) {
+            scope.launch(decodeDispatcher) {
+                try {
+                    while (!destroyed) {
+                        // Popped, vetted and marked under one acquisition - no window for an eviction.
+                        val page = synchronized(lock) {
+                            while (decodeQueue.isEmpty()) {
+                                if (destroyed) return@launch
+                                lock.wait()
+                            }
+                            val anchor = currentPage as? ViewerReaderPage
+                            val candidate = decodeQueue.pollBest(
+                                anchorChapterId = anchor?.page?.chapter?.chapter?.id,
+                                anchorPageIndex = anchor?.page?.index ?: 0,
+                                isOnScreen = { it.imagePage.isOnScreen },
+                            ) ?: return@synchronized null
+                            if (pageInCache(candidate) && !candidate.isDecoded) {
+                                candidate.apply { state = PageState.DECODING }
                             } else {
-                                if (pageInCache(page)) page.state = PageState.IDLE
+                                if (pageInCache(candidate)) candidate.state = PageState.IDLE
+                                null
+                            }
+                        } ?: continue
+
+                        try {
+                            decodeReaderPage(page)
+                        } catch (e: CancellationException) {
+                            // Caught below, the loop would park in wait() on a dead scope.
+                            throw e
+                        } catch (e: Throwable) {
+                            if (e !is Exception && e !is OutOfMemoryError) throw e
+                            logcat(LogPriority.ERROR, e) { "decodeReaderPage: ${e.message}" }
+                            synchronized(lock) {
+                                if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
+                                    val oldImagePage = page.imagePage
+                                    page.imagePage = ErrorPage(this@WebGpuViewer, page, e)
+                                    page.preview = null
+                                    page.state = PageState.IDLE
+                                    cleanupImage(oldImagePage)
+                                    page.imagePage.invalidate()
+                                } else {
+                                    if (pageInCache(page)) page.state = PageState.IDLE
+                                }
                             }
                         }
                     }
+                } catch (_: InterruptedException) {
+                    // destroy()'s shutdownNow, out of lock.wait().
+                } catch (_: CancellationException) {
+                    // Scope cancelled with the viewer.
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e) { "Decode worker died" }
                 }
-            } catch (_: InterruptedException) {
-                // destroy()'s shutdownNow, out of lock.wait().
-            } catch (_: CancellationException) {
-                // Scope cancelled with the viewer.
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Decode worker died" }
             }
         }
     }
@@ -457,7 +474,9 @@ open class WebGpuViewer(
         val toRemove = candidates.firstOrNull() ?: farthest ?: return false
 
         pageCache.remove(pageKey(toRemove))
-        decodeQueue.remove(toRemove)
+        if (toRemove is ViewerReaderPage) {
+            decodeQueue.remove(toRemove)
+        }
         toRemove.state = PageState.IDLE
         // Through the pin: a decode that swapped this page's image leaves its spread unguarded.
         (toRemove as? ViewerReaderPage)?.spreadPage?.let(::cleanupImage)
@@ -1751,9 +1770,10 @@ open class WebGpuViewer(
      */
     private fun resetQueues(window: Set<PageKey>) {
         synchronized(lock) {
-            val stale = decodeQueue.filter { pageKey(it) !in window }
-            decodeQueue.removeAll(stale.toSet())
-            stale.forEach { if (it.state == PageState.QUEUED) it.state = PageState.IDLE }
+            decodeQueue.removeWhere(
+                predicate = { pageKey(it) !in window },
+                onRemoved = { if (it.state == PageState.QUEUED) it.state = PageState.IDLE },
+            )
 
             // All of them: what stays wanted is asked again, in this window's order.
             val iterator = loadJobs.entries.iterator()
