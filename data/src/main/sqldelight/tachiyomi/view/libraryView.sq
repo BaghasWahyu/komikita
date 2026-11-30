@@ -9,16 +9,19 @@ SELECT
     -- scanlators need the chapters to leave theirs out
     CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
     THEN (
-        SELECT max(history.read_at)
+        SELECT history.read_at
         FROM history
         JOIN chapter
         ON chapter.id = history.chapter_id
         WHERE history.manga_id = M.id
+        AND history.read_at IS NOT NULL
         AND NOT EXISTS (
             SELECT 0 FROM excluded_scanlator
             WHERE excluded_scanlator.manga_id = M.id
             AND excluded_scanlator.scanlator = chapter.remote_scanlator
         )
+        ORDER BY history.read_at DESC
+        LIMIT 1
     )
     ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
     END AS lastRead,

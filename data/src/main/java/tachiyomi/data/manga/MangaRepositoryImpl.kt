@@ -178,10 +178,17 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
+        setMangaCategories(mapOf(mangaId to categoryIds))
+    }
+
+    override suspend fun setMangaCategories(mangaCategories: Map<Long, List<Long>>) {
+        if (mangaCategories.isEmpty()) return
         database.transaction {
-            database.manga_categoryQueries.deleteMangaCategoryByMangaId(mangaId)
-            categoryIds.forEach { categoryId ->
-                database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
+            mangaCategories.forEach { (mangaId, categoryIds) ->
+                database.manga_categoryQueries.deleteMangaCategoryByMangaId(mangaId)
+                categoryIds.forEach { categoryId ->
+                    database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
+                }
             }
         }
     }

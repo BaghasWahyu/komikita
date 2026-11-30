@@ -26,7 +26,34 @@ class SetReadStatus(
         }
     }
 
-    suspend fun await(read: Boolean, vararg chapters: Chapter): Result {
+    suspend fun await(read: Boolean, vararg chapters: Chapter): Result =
+        awaitChapters(read = read, chapters = chapters.asList())
+
+    suspend fun await(mangaId: Long, read: Boolean): Result =
+        awaitChapters(
+            read = read,
+            chapters = chapterRepository.getChapterByMangaId(mangaId),
+        )
+
+    suspend fun await(manga: Manga, read: Boolean): Result =
+        awaitChapters(
+            read = read,
+            chapters = chapterRepository.getChapterByMangaId(manga.id),
+            mangasById = mapOf(manga.id to manga),
+        )
+
+    suspend fun await(mangas: List<Manga>, read: Boolean): Result {
+        if (mangas.isEmpty()) return Result.NoChapters
+        val mangasById = mangas.associateBy { it.id }
+        val chapters = chapterRepository.getChaptersByMangaIds(mangasById.keys.toList()).values.flatten()
+        return awaitChapters(read = read, chapters = chapters, mangasById = mangasById)
+    }
+
+    private suspend fun awaitChapters(
+        read: Boolean,
+        chapters: List<Chapter>,
+        mangasById: Map<Long, Manga> = emptyMap(),
+    ): Result {
         val chaptersToUpdate = chapters.filter {
             when (read) {
                 true -> !it.read
@@ -54,7 +81,7 @@ class SetReadStatus(
                 .groupBy { it.mangaId }
                 .forEach { (mangaId, chapters) ->
                     deleteDownload.awaitAll(
-                        manga = mangaRepository.getMangaById(mangaId),
+                        manga = mangasById[mangaId] ?: mangaRepository.getMangaById(mangaId),
                         chapters = chapters.toTypedArray(),
                     )
                 }
@@ -62,17 +89,6 @@ class SetReadStatus(
 
         return Result.Success
     }
-
-    suspend fun await(mangaId: Long, read: Boolean): Result =
-        await(
-            read = read,
-            chapters = chapterRepository
-                .getChapterByMangaId(mangaId)
-                .toTypedArray(),
-        )
-
-    suspend fun await(manga: Manga, read: Boolean) =
-        await(manga.id, read)
 
     sealed interface Result {
         data object Success : Result

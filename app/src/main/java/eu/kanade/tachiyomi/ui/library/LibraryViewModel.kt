@@ -603,12 +603,10 @@ class LibraryViewModel(
     fun markReadSelection(read: Boolean) {
         val selection = selectedManga
         appScope.launch {
-            selection.forEach { manga ->
-                setReadStatus.await(
-                    manga = manga,
-                    read = read,
-                )
-            }
+            setReadStatus.await(
+                mangas = selection,
+                read = read,
+            )
         }
         clearSelection()
     }
@@ -652,14 +650,14 @@ class LibraryViewModel(
      */
     fun setMangaCategories(mangaList: List<Manga>, addCategories: List<Long>, removeCategories: List<Long>) {
         appScope.launch {
-            mangaList.forEach { manga ->
-                val categoryIds = getCategoryIds(manga)
-                    .subtract(removeCategories.toSet())
+            val removeSet = removeCategories.toSet()
+            val updates = mangaList.associate { manga ->
+                manga.id to getCategoryIds(manga)
+                    .subtract(removeSet)
                     .plus(addCategories)
                     .toList()
-
-                setMangaCategories.await(manga.id, categoryIds)
             }
+            setMangaCategories.await(updates)
         }
     }
 

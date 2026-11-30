@@ -13,17 +13,18 @@ SELECT
     history.read_duration AS readDuration,
     max_read.read_at AS maxReadAt,
     max_read.chapter_id AS maxReadAtChapterId
-FROM manga
-JOIN chapter
-ON manga.id = chapter.manga_id
-JOIN history
-ON chapter.id = history.chapter_id
-JOIN (
+FROM (
     SELECT manga_id, chapter_id, MAX(read_at) AS read_at
     FROM history
+    WHERE read_at IS NOT NULL
     GROUP BY manga_id
 ) AS max_read
-ON chapter.manga_id = max_read.manga_id;
+JOIN history
+ON history.chapter_id = max_read.chapter_id
+JOIN chapter
+ON chapter.id = history.chapter_id
+JOIN manga
+ON manga.id = history.manga_id;
 
 history:
 SELECT

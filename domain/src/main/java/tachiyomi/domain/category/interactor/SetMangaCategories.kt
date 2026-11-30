@@ -17,4 +17,13 @@ class SetMangaCategories(
             logcat(LogPriority.ERROR, e)
         }
     }
+
+    suspend fun await(mangaCategories: Map<Long, List<Long>>) {
+        if (mangaCategories.isEmpty()) return
+        try {
+            mangaRepository.setMangaCategories(mangaCategories)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+        }
+    }
 }
