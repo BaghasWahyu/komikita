@@ -1,5 +1,6 @@
 //! Native engines for `KomiKita`.
 mod ad_block;
+pub mod vector_search;
 
 use jni::{
     JNIEnv,

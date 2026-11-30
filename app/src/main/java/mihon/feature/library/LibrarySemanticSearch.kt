@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Process
 import android.util.AtomicFile
 import coil3.disk.DiskCache
-import com.google.mediapipe.tasks.components.containers.Embedding
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.EmbeddingType
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.TextFormatContext
@@ -14,12 +13,18 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import mihon.core.metro.AppCoroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.ByteString.Companion.encodeUtf8
@@ -29,13 +34,19 @@ import okio.buffer
 import okio.sink
 import java.io.File
 import java.io.IOException
-import java.util.Optional
+import kotlin.time.Duration.Companion.seconds
 
 @Inject
 @SingleIn(AppScope::class)
-class LibrarySemanticSearch(private val context: Context) {
+class LibrarySemanticSearch(
+    private val context: Context,
+    @AppCoroutineScope private val appScope: CoroutineScope,
+) {
     private val mutex = Mutex()
     private val client by lazy { OkHttpClient() }
+    private val vectorIndex = SemanticVectorIndex()
+    private var cachedEmbedder: TextEmbedder? = null
+    private var idleCloseJob: Job? = null
     private val embeddings by lazy {
         DiskCache.Builder()
             .directory(File(context.cacheDir, "library-embeddings").toOkioPath())
@@ -51,50 +62,117 @@ class LibrarySemanticSearch(private val context: Context) {
 
         return withContext(Dispatchers.IO) {
             mutex.withLock {
-                TextEmbedder.createFromFile(context, getModel()).use { embedder ->
-                    val queryFormat = TextFormatContext.builder().setTaskType(EmbeddingType.RETRIEVAL_QUERY).build()
-                    val queryEmbedding = embedder.embed(query.take(1024), queryFormat).firstEmbedding()
+                idleCloseJob?.cancel()
+                idleCloseJob = null
 
-                    items.map { item ->
-                        ensureActive()
-                        val manga = item.libraryManga.manga
-                        val document = listOfNotNull(manga.genre?.joinToString(", "), manga.description)
-                            .filter(String::isNotBlank)
-                            .joinToString("\n")
-                            .ifBlank { manga.title }
-                            .take(1200)
-                        val key = "$MODEL_SHA256\u0000${manga.title}\u0000$document".encodeUtf8().sha256().hex()
-                        val embedding = readEmbedding(key, queryEmbedding.floatEmbedding().size) ?: run {
-                            val format = TextFormatContext.builder()
-                                .setTaskType(EmbeddingType.RETRIEVAL_DOCUMENT)
-                                .setTitle(manga.title)
-                                .build()
-                            embedder.embed(document, format).firstEmbedding().also { writeEmbedding(key, it) }
-                        }
-                        item to TextEmbedder.cosineSimilarity(queryEmbedding, embedding)
-                    }.sortedByDescending { it.second }.map { it.first }
+                val embedder = try {
+                    getOrCreateEmbedderLocked()
+                } catch (e: Throwable) {
+                    closeEmbedderLocked()
+                    throw e
+                }
+
+                try {
+                    val queryFormat = TextFormatContext.builder()
+                        .setTaskType(EmbeddingType.RETRIEVAL_QUERY)
+                        .build()
+                    val queryRaw = embedder.embed(query.take(1024), queryFormat)
+                        .firstEmbedding()
+                        .floatEmbedding()
+
+                    vectorIndex.rank(
+                        queryRaw = queryRaw,
+                        items = items,
+                        idOf = { it.id },
+                        fingerprintOf = { item ->
+                            val manga = item.libraryManga.manga
+                            SemanticVectorIndex.ContentFingerprint(
+                                title = manga.title,
+                                description = manga.description,
+                                genre = manga.genre,
+                            )
+                        },
+                        resolveVector = { item, dim ->
+                            ensureActive()
+                            resolveEmbedding(embedder, item, dim)
+                        },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Drop potentially corrupted native embedder state on non-cancellation failures.
+                    closeEmbedderLocked()
+                    throw e
+                } finally {
+                    scheduleIdleCloseLocked()
                 }
             }
         }
     }
 
-    private fun readEmbedding(key: String, size: Int): Embedding? = try {
-        embeddings.openSnapshot(key)?.use { snapshot ->
-            val values = embeddings.fileSystem.read(snapshot.data) {
-                FloatArray(size) { Float.fromBits(readInt()) }
+    private suspend fun getOrCreateEmbedderLocked(): TextEmbedder {
+        cachedEmbedder?.let { return it }
+        return TextEmbedder.createFromFile(context, getModel()).also { cachedEmbedder = it }
+    }
+
+    private fun closeEmbedderLocked() {
+        val embedder = cachedEmbedder
+        cachedEmbedder = null
+        try {
+            embedder?.close()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun scheduleIdleCloseLocked() {
+        if (cachedEmbedder == null) return
+        idleCloseJob?.cancel()
+        idleCloseJob = appScope.launch(Dispatchers.IO) {
+            delay(EMBEDDER_IDLE_TTL)
+            mutex.withLock {
+                closeEmbedderLocked()
+                idleCloseJob = null
             }
-            Embedding.create(values, byteArrayOf(), 0, Optional.empty())
+        }
+    }
+
+    private fun resolveEmbedding(
+        embedder: TextEmbedder,
+        item: LibraryItem,
+        dim: Int,
+    ): QuantizedVector {
+        val manga = item.libraryManga.manga
+        val document = listOfNotNull(manga.genre?.joinToString(", "), manga.description)
+            .filter(String::isNotBlank)
+            .joinToString("\n")
+            .ifBlank { manga.title }
+            .take(1200)
+        val key = "$MODEL_SHA256\u0000${manga.title}\u0000$document".encodeUtf8().sha256().hex()
+        readQuantizedEmbedding(key, dim)?.let { return it }
+
+        val format = TextFormatContext.builder()
+            .setTaskType(EmbeddingType.RETRIEVAL_DOCUMENT)
+            .setTitle(manga.title)
+            .build()
+        val raw = embedder.embed(document, format).firstEmbedding().floatEmbedding()
+        return SemanticVectorIndex.quantizeUnit(raw).also { writeQuantizedEmbedding(key, it) }
+    }
+
+    private fun readQuantizedEmbedding(key: String, dim: Int): QuantizedVector? = try {
+        embeddings.openSnapshot(key)?.use { snapshot ->
+            val bytes = embeddings.fileSystem.read(snapshot.data) { readByteArray() }
+            SemanticVectorIndex.decodeQuantized(bytes, dim)
         }
     } catch (_: IOException) {
         null
     }
 
-    private fun writeEmbedding(key: String, embedding: Embedding) {
+    private fun writeQuantizedEmbedding(key: String, vector: QuantizedVector) {
         val editor = embeddings.openEditor(key) ?: return
         try {
             embeddings.fileSystem.write(editor.metadata) {}
             embeddings.fileSystem.write(editor.data) {
-                embedding.floatEmbedding().forEach { writeInt(it.toRawBits()) }
+                write(SemanticVectorIndex.encodeQuantized(vector))
             }
             editor.commit()
         } catch (_: IOException) {
@@ -144,5 +222,6 @@ class LibrarySemanticSearch(private val context: Context) {
             "/resolve/93c96b51d328c85e4cbbfe3039d3cd9b98d8a55d/embedding_gemma.task"
         const val MODEL_SIZE = 183_816_181L
         const val MODEL_SHA256 = "913b7a1edc7c7c3d1da3979ec1d0648ed9e0a370f181bb59ab177ca4b97707ad"
+        val EMBEDDER_IDLE_TTL = 60.seconds
     }
 }

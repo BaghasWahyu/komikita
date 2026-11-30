@@ -30,3 +30,7 @@ pedantic = "warn"
 [[bench]]
 name = "missing_chapters"
 harness = false
+
+[[bench]]
+name = "vector_search"
+harness = false
