@@ -11,9 +11,15 @@ interface MangaRepository {
 
     suspend fun getMangaById(id: Long): Manga
 
+    suspend fun getMangaByIds(ids: Collection<Long>): List<Manga>
+
     fun getMangaByIdAsFlow(id: Long): Flow<Manga>
 
+    fun getMangaByIdsAsFlow(ids: Collection<Long>): Flow<List<Manga>>
+
     suspend fun getMangaByUrlAndSourceId(url: String, sourceId: Long): Manga?
+
+    suspend fun getMangaByUrlsAndSourceId(urls: Collection<String>, sourceId: Long): List<Manga>
 
     fun getMangaByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Manga?>
 

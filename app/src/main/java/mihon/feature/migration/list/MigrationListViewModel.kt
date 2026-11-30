@@ -17,7 +17,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -82,22 +81,19 @@ class MigrationListViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val manga = mangaIds
-                .map {
-                    async {
-                        val manga = getManga.await(it) ?: return@async null
-                        val chapterInfo = getChapterInfo(it)
-                        MigratingManga(
-                            manga = manga,
-                            chapterCount = chapterInfo.chapterCount,
-                            latestChapter = chapterInfo.latestChapter,
-                            source = sourceManager.getOrStub(manga.source).getNameForMangaInfo(preferences),
-                            parentContext = viewModelScope.coroutineContext,
-                        )
-                    }
-                }
-                .awaitAll()
-                .filterNotNull()
+            val mangasById = getManga.awaitAll(mangaIds).associateBy(Manga::id)
+            val summariesByMangaId = getChapterSummaryByMangaId.awaitAll(mangaIds)
+            val manga = mangaIds.mapNotNull { id ->
+                val manga = mangasById[id] ?: return@mapNotNull null
+                val summary = summariesByMangaId[id]
+                MigratingManga(
+                    manga = manga,
+                    chapterCount = summary?.chapterCount?.toInt() ?: 0,
+                    latestChapter = summary?.latestChapterNumber,
+                    source = sourceManager.getOrStub(manga.source).getNameForMangaInfo(preferences),
+                    parentContext = viewModelScope.coroutineContext,
+                )
+            }
             state.update { it.copy(items = manga) }
             runMigrations(manga)
         }
@@ -110,13 +106,13 @@ class MigrationListViewModel(
         )
     }
 
-    private suspend fun Manga.toSuccessSearchResult(): SearchResult.Success {
-        val chapterInfo = getChapterInfo(id)
+    private suspend fun Manga.toSuccessSearchResult(chapterInfo: ChapterInfo? = null): SearchResult.Success {
+        val resolvedChapterInfo = chapterInfo ?: getChapterInfo(id)
         val source = sourceManager.getOrStub(source).getNameForMangaInfo(preferences)
         return SearchResult.Success(
             manga = this,
-            chapterCount = chapterInfo.chapterCount,
-            latestChapter = chapterInfo.latestChapter,
+            chapterCount = resolvedChapterInfo.chapterCount,
+            latestChapter = resolvedChapterInfo.latestChapter,
             source = source,
         )
     }
@@ -171,7 +167,9 @@ class MigrationListViewModel(
                 }
             }
 
-            manga.searchResult.value = result?.first?.toSuccessSearchResult() ?: SearchResult.NotFound
+            manga.searchResult.value = result?.let { (targetManga, chapterInfo) ->
+                targetManga.toSuccessSearchResult(chapterInfo)
+            } ?: SearchResult.NotFound
 
             if (result == null && hideUnmatched) {
                 removeManga(manga)

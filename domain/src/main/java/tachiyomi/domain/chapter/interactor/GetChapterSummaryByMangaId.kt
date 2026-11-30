@@ -12,4 +12,8 @@ class GetChapterSummaryByMangaId(
     suspend fun await(mangaId: Long): ChapterSummary {
         return chapterRepository.getChapterSummaryByMangaId(mangaId)
     }
+
+    suspend fun awaitAll(mangaIds: Collection<Long>): Map<Long, ChapterSummary> {
+        return chapterRepository.getChapterSummariesByMangaIds(mangaIds)
+    }
 }

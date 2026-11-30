@@ -24,6 +24,8 @@ interface ChapterRepository {
 
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
 
+    suspend fun getChapterSummariesByMangaIds(mangaIds: Collection<Long>): Map<Long, ChapterSummary>
+
     suspend fun getScanlatorsByMangaId(mangaId: Long): List<String>
 
     fun getScanlatorsByMangaIdAsFlow(mangaId: Long): Flow<List<String>>

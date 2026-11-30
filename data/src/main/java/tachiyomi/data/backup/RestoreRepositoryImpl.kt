@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import tachiyomi.data.Database
+import tachiyomi.data.GetHistoryByMangaIds
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.backup.model.RestoredManga
 import tachiyomi.domain.backup.repository.RestoreRepository
@@ -35,29 +36,87 @@ class RestoreRepositoryImpl(
 ) : RestoreRepository {
 
     override suspend fun restoreManga(entries: List<RestoredManga>, update: suspend (Manga) -> MangaUpdate) {
+        if (entries.isEmpty()) return
+
         database.transaction {
+            val existingMangasByKey = entries
+                .groupBy { it.manga.source }
+                .flatMap { (sourceId, sourceEntries) ->
+                    mangaRepository.getMangaByUrlsAndSourceId(
+                        urls = sourceEntries.map { it.manga.url },
+                        sourceId = sourceId,
+                    )
+                }
+                .associateByTo(mutableMapOf()) { it.source to it.url }
+
+            val existingMangaIds = existingMangasByKey.values.map { it.id }
+            val chaptersByMangaId = if (existingMangaIds.isEmpty()) {
+                mutableMapOf()
+            } else {
+                chapterRepository.getChaptersByMangaIds(existingMangaIds)
+                    .mapValuesTo(mutableMapOf()) { (_, chapters) -> chapters.associateByTo(mutableMapOf()) { it.url } }
+            }
+            val tracksByMangaId = if (existingMangaIds.isEmpty()) {
+                mutableMapOf()
+            } else {
+                trackRepository.getTracksByMangaIds(existingMangaIds)
+                    .mapValuesTo(mutableMapOf()) { (_, tracks) ->
+                        tracks.associateByTo(mutableMapOf()) { it.trackerId }
+                    }
+            }
+            val historyByMangaId = if (existingMangaIds.isEmpty()) {
+                mutableMapOf()
+            } else {
+                database.historyQueries
+                    .getHistoryByMangaIds(existingMangaIds)
+                    .awaitAsList()
+                    .groupBy { it.manga_id }
+                    .mapValuesTo(mutableMapOf()) { (_, rows) -> rows.associateByTo(mutableMapOf()) { it.chapter_id } }
+            }
+
             entries.forEach { entry ->
                 // A cancelled restore stops between entries and rolls the whole batch back
                 currentCoroutineContext().ensureActive()
-                mangaRepository.update(update(restore(entry)))
+                val restoredManga = restore(
+                    entry = entry,
+                    existingMangasByKey = existingMangasByKey,
+                    chaptersByMangaId = chaptersByMangaId,
+                    tracksByMangaId = tracksByMangaId,
+                    historyByMangaId = historyByMangaId,
+                )
+                mangaRepository.update(update(restoredManga))
             }
         }
     }
 
-    private suspend fun restore(entry: RestoredManga): Manga {
-        val dbManga = mangaRepository.getMangaByUrlAndSourceId(entry.manga.url, entry.manga.source)
+    private suspend fun restore(
+        entry: RestoredManga,
+        existingMangasByKey: MutableMap<Pair<Long, String>, Manga>,
+        chaptersByMangaId: MutableMap<Long, MutableMap<String, Chapter>>,
+        tracksByMangaId: MutableMap<Long, MutableMap<Long, Track>>,
+        historyByMangaId: MutableMap<Long, MutableMap<Long, GetHistoryByMangaIds>>,
+    ): Manga {
+        val key = entry.manga.source to entry.manga.url
+        val dbManga = existingMangasByKey[key]
         val manga = if (dbManga == null) {
             entry.manga.copy(id = insertManga(entry.manga))
         } else {
             updateManga(mergeManga(entry.manga, dbManga))
         }
+        existingMangasByKey[key] = manga
 
         if (entry.categoryIds.isNotEmpty()) {
             mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
         }
-        restoreChapters(manga, entry.chapters)
-        restoreTracking(manga, entry.tracks)
-        restoreHistory(manga, entry.history)
+        val dbChaptersByUrl = chaptersByMangaId.getOrPut(manga.id) { mutableMapOf() }
+        restoreChapters(manga, entry.chapters, dbChaptersByUrl)
+        restoreTracking(manga, entry.tracks, tracksByMangaId.getOrPut(manga.id) { mutableMapOf() })
+        restoreHistory(
+            manga = manga,
+            restoredHistory = entry.history,
+            dbChaptersByUrl = dbChaptersByUrl,
+            dbHistoryByChapterId = historyByMangaId.getOrPut(manga.id) { mutableMapOf() },
+        )
         restoreExcludedScanlators(manga, entry.excludedScanlators)
         return manga
     }
@@ -137,10 +196,11 @@ class RestoreRepositoryImpl(
             .awaitAsOne()
     }
 
-    private suspend fun restoreChapters(manga: Manga, restoredChapters: List<Chapter>) {
-        val dbChaptersByUrl = chapterRepository.getChapterByMangaId(manga.id)
-            .associateBy { it.url }
-
+    private suspend fun restoreChapters(
+        manga: Manga,
+        restoredChapters: List<Chapter>,
+        dbChaptersByUrl: MutableMap<String, Chapter>,
+    ) {
         val (existingChapters, newChapters) = restoredChapters
             .groupBy { it.url }
             .map { (_, copies) ->
@@ -180,7 +240,7 @@ class RestoreRepositoryImpl(
             .partition { it.id > 0 }
 
         newChapters.forEach { chapter ->
-            database.chapterQueries.insertReturningId(
+            val insertedId = database.chapterQueries.insertReturningId(
                 mangaId = chapter.mangaId,
                 remoteUrl = chapter.url,
                 remoteName = chapter.name,
@@ -195,6 +255,9 @@ class RestoreRepositoryImpl(
                 remoteMemo = chapter.memo,
             )
                 .awaitAsOneOrNull()
+            if (insertedId != null) {
+                dbChaptersByUrl[chapter.url] = chapter.copy(id = insertedId)
+            }
         }
         existingChapters.forEach { chapter ->
             database.chapterQueries.updateFromBackup(
@@ -204,26 +267,27 @@ class RestoreRepositoryImpl(
                 id = chapter.id,
                 remoteMemo = chapter.memo,
             )
+            dbChaptersByUrl[chapter.url] = chapter
         }
     }
 
     private fun Chapter.forComparison() =
         this.copy(id = 0L, mangaId = 0L, dateFetch = Instant.DISTANT_PAST, dateUpload = null)
 
-    private suspend fun restoreHistory(manga: Manga, restoredHistory: List<RestoredHistory>) {
+    private suspend fun restoreHistory(
+        manga: Manga,
+        restoredHistory: List<RestoredHistory>,
+        dbChaptersByUrl: Map<String, Chapter>,
+        dbHistoryByChapterId: MutableMap<Long, GetHistoryByMangaIds>,
+    ) {
         if (restoredHistory.isEmpty()) return
-        val chapterIdsByUrl = chapterRepository.getChapterByMangaId(manga.id).associate { it.url to it.id }
-        val dbHistoryByChapterId = database.historyQueries
-            .getHistoryByMangaId(manga.id)
-            .awaitAsList()
-            .associateBy { it.chapter_id }
 
         val toUpdate = restoredHistory
             // Chapter doesn't exist; skip
-            .filter { it.chapterUrl in chapterIdsByUrl }
+            .filter { it.chapterUrl in dbChaptersByUrl }
             // A backup of a library that still had duplicate chapters carries a history entry for
             // each copy; they are one chapter now, read as late as any copy and for as long as all
-            .groupBy { chapterIdsByUrl.getValue(it.chapterUrl) }
+            .groupBy { dbChaptersByUrl.getValue(it.chapterUrl).id }
             .map { (chapterId, copies) ->
                 val readAt = copies.mapNotNull { it.readAt }.maxOrNull()
                 val readDuration = copies.sumOf { it.readDuration }
@@ -241,12 +305,22 @@ class RestoreRepositoryImpl(
 
         toUpdate.forEach { (chapterId, readAt, readDuration) ->
             database.historyQueries.upsert(chapterId = chapterId, readAt = readAt, readDuration = readDuration)
+            val prev = dbHistoryByChapterId[chapterId]
+            dbHistoryByChapterId[chapterId] = GetHistoryByMangaIds(
+                manga_id = manga.id,
+                id = prev?.id ?: 0L,
+                chapter_id = chapterId,
+                read_at = readAt,
+                read_duration = (prev?.read_duration ?: 0L) + readDuration,
+            )
         }
     }
 
-    private suspend fun restoreTracking(manga: Manga, restoredTracks: List<Track>) {
-        val dbTrackByTrackerId = trackRepository.getTracksByMangaId(manga.id).associateBy { it.trackerId }
-
+    private suspend fun restoreTracking(
+        manga: Manga,
+        restoredTracks: List<Track>,
+        dbTrackByTrackerId: MutableMap<Long, Track>,
+    ) {
         val (existingTracks, newTracks) = restoredTracks
             .mapNotNull { track ->
                 val dbTrack = dbTrackByTrackerId[track.trackerId]
@@ -265,6 +339,7 @@ class RestoreRepositoryImpl(
 
         if (newTracks.isNotEmpty()) {
             trackRepository.upsertAll(newTracks)
+            newTracks.forEach { dbTrackByTrackerId[it.trackerId] = it }
         }
 
         existingTracks.forEach { track ->
@@ -284,6 +359,7 @@ class RestoreRepositoryImpl(
                 `private` = track.private,
                 id = track.id,
             )
+            dbTrackByTrackerId[track.trackerId] = track
         }
     }
 

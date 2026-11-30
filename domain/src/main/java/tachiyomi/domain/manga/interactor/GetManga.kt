@@ -21,8 +21,16 @@ class GetManga(
         }
     }
 
+    suspend fun awaitAll(ids: Collection<Long>): List<Manga> {
+        return mangaRepository.getMangaByIds(ids)
+    }
+
     fun subscribe(id: Long): Flow<Manga> {
         return mangaRepository.getMangaByIdAsFlow(id)
+    }
+
+    fun subscribeByIds(ids: Collection<Long>): Flow<List<Manga>> {
+        return mangaRepository.getMangaByIdsAsFlow(ids)
     }
 
     fun subscribe(url: String, sourceId: Long): Flow<Manga?> {

@@ -8,6 +8,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.TimeZone
@@ -41,16 +42,53 @@ class MangaRepositoryImpl(
             .awaitAsOne()
     }
 
+    override suspend fun getMangaByIds(ids: Collection<Long>): List<Manga> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.mangaQueries
+                .getMangaByIds(chunk, MangaMapper::mapManga)
+                .awaitAsList()
+        }
+    }
+
     override fun getMangaByIdAsFlow(id: Long): Flow<Manga> {
         return database.mangaQueries
             .getMangaById(id, MangaMapper::mapManga)
             .subscribeToOne()
     }
 
+    override fun getMangaByIdsAsFlow(ids: Collection<Long>): Flow<List<Manga>> {
+        if (ids.isEmpty()) return flowOf(emptyList())
+        val chunks = ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE)
+        if (chunks.size == 1) {
+            return database.mangaQueries
+                .getMangaByIds(chunks.first(), MangaMapper::mapManga)
+                .subscribeToList()
+        }
+        return combine(
+            chunks.map { chunk ->
+                database.mangaQueries
+                    .getMangaByIds(chunk, MangaMapper::mapManga)
+                    .subscribeToList()
+            },
+        ) { results ->
+            results.flatMap { it }
+        }
+    }
+
     override suspend fun getMangaByUrlAndSourceId(url: String, sourceId: Long): Manga? {
         return database.mangaQueries
             .getMangaByUrlAndSource(sourceId = sourceId, remoteUrl = url, mapper = MangaMapper::mapManga)
             .awaitAsOneOrNull()
+    }
+
+    override suspend fun getMangaByUrlsAndSourceId(urls: Collection<String>, sourceId: Long): List<Manga> {
+        if (urls.isEmpty()) return emptyList()
+        return urls.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.mangaQueries
+                .getMangaByUrlsAndSource(sourceId = sourceId, remoteUrls = chunk, mapper = MangaMapper::mapManga)
+                .awaitAsList()
+        }
     }
 
     override fun getMangaByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Manga?> {
@@ -328,3 +366,5 @@ class MangaRepositoryImpl(
         }
     }
 }
+
+private const val SQLITE_BIND_CHUNK_SIZE = 500

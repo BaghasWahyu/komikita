@@ -116,6 +116,22 @@ class ChapterRepositoryImpl(
             .awaitAsOne()
     }
 
+    override suspend fun getChapterSummariesByMangaIds(mangaIds: Collection<Long>): Map<Long, ChapterSummary> {
+        if (mangaIds.isEmpty()) return emptyMap()
+        return buildMap {
+            mangaIds.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                database.chapterQueries
+                    .getChapterSummariesByMangaIds(chunk) { mangaId, total, latestChapterNumber ->
+                        mangaId to ChapterSummary(chapterCount = total, latestChapterNumber = latestChapterNumber)
+                    }
+                    .awaitAsList()
+                    .forEach { (mangaId, summary) ->
+                        put(mangaId, summary)
+                    }
+            }
+        }
+    }
+
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return database.chapterQueries
             .getScanlatorsByMangaId(mangaId) { it.orEmpty() }
@@ -186,3 +202,5 @@ class ChapterRepositoryImpl(
         memo = remoteMemo,
     )
 }
+
+private const val SQLITE_BIND_CHUNK_SIZE = 500

@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -135,11 +137,26 @@ class BrowseSourceViewModel(
         .distinctUntilChanged()
         .transformLatest { listing ->
             coroutineScope {
+                val loadedMangaIds = MutableStateFlow<Set<Long>>(emptySet())
+                val mangaUpdates = loadedMangaIds
+                    .flatMapLatest { ids ->
+                        if (ids.isEmpty()) {
+                            flowOf(emptyMap())
+                        } else {
+                            getManga.subscribeByIds(ids).map { mangas -> mangas.associateBy(Manga::id) }
+                        }
+                    }
+                    .stateIn(this, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
                 val pages = Pager(PagingConfig(pageSize = 25)) {
                     getRemoteManga(sourceId, listing.query ?: "", listing.filters)
                 }.flow.map { pagingData ->
                     pagingData.filter { !hideInLibraryItems || !it.favorite }.map { manga ->
-                        MangaItem(manga, getManga.subscribe(manga.url, manga.source).map { it ?: manga })
+                        loadedMangaIds.update { if (manga.id in it) it else it + manga.id }
+                        MangaItem(
+                            manga,
+                            mangaUpdates.map { it[manga.id] ?: manga }.distinctUntilChanged(),
+                        )
                     }
                 }
                 emit(pages.cachedIn(this))
