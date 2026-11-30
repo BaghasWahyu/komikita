@@ -482,3 +482,13 @@ androidComponents {
         it.packaging.resources.excludes.add("META-INF/*.version")
     }
 }
+
+tasks.withType<Test>().configureEach {
+    jvmArgs("-Xshare:off")
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs(
+            "--enable-native-access=ALL-UNNAMED",
+            "--sun-misc-unsafe-memory-access=allow",
+        )
+    }
+}

@@ -7,10 +7,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.os.bundleOf
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -308,7 +308,7 @@ class LibraryUpdateNotifier(
             Notifications.ID_NEW_CHAPTERS,
             Notifications.CHANNEL_NEW_CHAPTERS,
         ) {
-            addExtras(bundleOf(EXTRA_SUMMARY_MANGA_IDS to mangaIds.toLongArray()))
+            addExtras(Bundle(1).apply { putLongArray(EXTRA_SUMMARY_MANGA_IDS, mangaIds.toLongArray()) })
             setContentTitle(context.stringResource(MR.strings.notification_new_chapters))
             setContentText(if (titles.isEmpty()) summary else titles.joinToString(", "))
             if (titles.size > 1) {
@@ -336,7 +336,7 @@ class LibraryUpdateNotifier(
         val icon = getMangaIcon(manga)
         val nextChapter = getNextChapters.await(manga.id).firstOrNull()
         return context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
-            addExtras(bundleOf(EXTRA_MANGA_ID to manga.id))
+            addExtras(Bundle(1).apply { putLong(EXTRA_MANGA_ID, manga.id) })
             setContentTitle(manga.title)
 
             val description = getNewChaptersDescription(chapters)

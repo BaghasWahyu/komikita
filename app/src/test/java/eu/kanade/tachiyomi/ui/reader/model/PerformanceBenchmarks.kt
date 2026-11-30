@@ -26,7 +26,7 @@ class PerformanceBenchmarks {
     @Test
     fun collectionAppendAndStreamBuffers() {
         val output = File(System.getenv("KOMIKITA_BENCHMARK_OUTPUT"), "jvm-components.csv")
-        output.parentFile.mkdirs()
+        output.parentFile?.mkdirs()
         output.writeText(
             "component,size,before_median_ms,after_median_ms,before_allocated_bytes,after_allocated_bytes\n",
         )
@@ -127,7 +127,7 @@ class PerformanceBenchmarks {
     @Test
     fun suspendingSourceConcurrency() = runBlocking {
         val output = File(System.getenv("KOMIKITA_BENCHMARK_OUTPUT"), "search-concurrency.csv")
-        output.parentFile.mkdirs()
+        output.parentFile?.mkdirs()
         output.writeText("strategy,sources,max_in_flight,elapsed_ms\n")
         for (limited in listOf(false, true)) {
             val active = AtomicInteger()

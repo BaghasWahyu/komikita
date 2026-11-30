@@ -449,21 +449,25 @@ class LibraryViewModel(
 
     private fun getBadgePreferencesFlow(): Flow<BadgePreferences> {
         return combine(
-            libraryPreferences.downloadBadge.changes(),
-            libraryPreferences.unreadBadge.changes(),
-            libraryPreferences.localBadge.changes(),
-            libraryPreferences.languageBadge.changes(),
-            libraryPreferences.extensionBadge.changes(),
+            combine(
+                libraryPreferences.downloadBadge.changes(),
+                libraryPreferences.unreadBadge.changes(),
+                libraryPreferences.localBadge.changes(),
+                libraryPreferences.languageBadge.changes(),
+                libraryPreferences.extensionBadge.changes(),
+            ) { download, unread, local, language, extension ->
+                BadgePreferences(
+                    downloadBadge = download,
+                    unreadBadge = unread,
+                    localBadge = local,
+                    languageBadge = language,
+                    extensionBadge = extension,
+                    hiddenCategories = emptySet(),
+                )
+            },
             hiddenCategoriesFlow,
-        ) {
-            BadgePreferences(
-                downloadBadge = it[0] as Boolean,
-                unreadBadge = it[1] as Boolean,
-                localBadge = it[2] as Boolean,
-                languageBadge = it[3] as Boolean,
-                extensionBadge = it[4] as Boolean,
-                hiddenCategories = it[5] as Set<Long>,
-            )
+        ) { badges, hiddenCategories ->
+            badges.copy(hiddenCategories = hiddenCategories)
         }
             .distinctUntilChanged()
     }
