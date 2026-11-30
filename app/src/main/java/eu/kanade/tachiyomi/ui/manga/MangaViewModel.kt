@@ -1155,7 +1155,8 @@ class MangaViewModel(
 
             val missingChapterCount by lazy {
                 if (hideMissingChapters) return@lazy 0
-                processedChapters.fastMap { it.chapter.chapterNumber }.missingChaptersCount()
+                DoubleArray(processedChapters.size) { processedChapters[it].chapter.chapterNumber }
+                    .missingChaptersCount()
             }
 
             val chapterListItems by lazy {

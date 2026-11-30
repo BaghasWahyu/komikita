@@ -65,4 +65,14 @@ class MissingChaptersTest {
     fun handlesLargeListsThroughNativeOrFallback() {
         (1..10_000).map { it.toDouble() * 2 }.missingChaptersCount() shouldBe 10_000
     }
+
+    @Test
+    fun handlesDoubleArraySparseAndNonRandomAccessInputs() {
+        doubleArrayOf(0.0, 0.5, 0.99).missingChaptersCount() shouldBe 0
+        doubleArrayOf(-1.0, 1.0, 2.0, 2.2, 4.0, 6.0, 10.0, 11.0).missingChaptersCount() shouldBe 5
+        doubleArrayOf(1.0, 1.5, 5.0, Int.MAX_VALUE.toDouble(), Int.MAX_VALUE.toDouble())
+            .missingChaptersCount() shouldBe Int.MAX_VALUE - 3
+        DoubleArray(10_000) { (10_000 - it) * 2.0 }.missingChaptersCount() shouldBe 10_000
+        java.util.LinkedList(listOf(1.0, 3.0, 5.0)).missingChaptersCount() shouldBe 2
+    }
 }
