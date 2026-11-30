@@ -45,8 +45,6 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
-import tachiyomi.core.common.storage.extension
-import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -267,8 +265,9 @@ class DownloadCache(
                 sourceDir.mangaDirs += mangaDirName to mangaDir
             }
 
-            // Save the chapter directory
+            // Save the chapter directory and refresh mtime snapshot
             mangaDir.chapterDirs += chapterDirName
+            mangaDir.lastModified = mangaUniFile.lastModified()
         }
 
         notifyChanges()
@@ -286,6 +285,8 @@ class DownloadCache(
             val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(manga.title)] ?: return
             mangaDir.chapterDirs -=
                 provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).toSet()
+            // Clear mtime so the next renewal verifies external/async deletions on disk.
+            mangaDir.lastModified = 0L
         }
 
         notifyChanges()
@@ -304,6 +305,7 @@ class DownloadCache(
             mangaDir.chapterDirs -= chapters
                 .flatMap { provider.getValidChapterDirNames(it.name, it.scanlator, it.url) }
                 .toSet()
+            mangaDir.lastModified = 0L
         }
 
         notifyChanges()
@@ -356,6 +358,7 @@ class DownloadCache(
             if (!oldChapterDirs.isNullOrEmpty()) {
                 mangaDir.chapterDirs += oldChapterDirs
             }
+            mangaDir.lastModified = 0L
         }
 
         notifyChanges()
@@ -402,6 +405,21 @@ class DownloadCache(
             // A stored stub can share its name with an installed source, so a folder can belong to several ids
             val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
+            // Snapshot existing manga directories by URI for incremental mtime diffing unless invalidated.
+            val previousMangaByUri = if (deleteDiskCache) {
+                emptyMap()
+            } else {
+                rootDownloadsDir.sourceDirs.values
+                    .distinct()
+                    .flatMap { it.mangaDirs.values }
+                    .mapNotNull { mangaDir ->
+                        val uri = mangaDir.dir?.uri ?: return@mapNotNull null
+                        uri to mangaDir
+                    }
+                    .toMap()
+            }
+            val scanNow = System.currentTimeMillis()
+
             // Build the new snapshot outside the mutex so active download/delete operations aren't blocked.
             val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
 
@@ -420,26 +438,28 @@ class DownloadCache(
                         .filter { it.isDirectory && !it.name.isNullOrBlank() }
                         .associate { it.name!! to MangaDirectory(it) }
 
-                    sourceDir.mangaDirs.values.map { mangaDir ->
+                    sourceDir.mangaDirs.values.mapNotNull { mangaDir ->
+                        val dir = mangaDir.dir ?: return@mapNotNull null
+                        val currentMtime = dir.lastModified()
+                        val previous = previousMangaByUri[dir.uri]
+                        if (previous != null && DownloadDirectoryScanner.canReuseCachedChapters(
+                                previousDir = previous.dir,
+                                previousLastModified = previous.lastModified,
+                                currentDir = dir,
+                                currentLastModified = currentMtime,
+                                nowMillis = scanNow,
+                            )
+                        ) {
+                            mangaDir.chapterDirs = previous.chapterDirs
+                            mangaDir.lastModified = currentMtime
+                            return@mapNotNull null
+                        }
+
                         async {
                             mangaScanSemaphore.acquire()
                             try {
-                                val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
-                                    .mapNotNull {
-                                        when {
-                                            // Ignore incomplete downloads
-                                            it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
-                                            // Folder of images
-                                            it.isDirectory -> it.name
-                                            // CBZ files
-                                            it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
-                                            // Anything else is irrelevant
-                                            else -> null
-                                        }
-                                    }
-                                    .toSet()
-
-                                mangaDir.chapterDirs = chapterDirs
+                                mangaDir.chapterDirs = DownloadDirectoryScanner.listChapterDirNames(dir)
+                                mangaDir.lastModified = currentMtime
                             } finally {
                                 mangaScanSemaphore.release()
                             }
@@ -533,6 +553,8 @@ private class MangaDirectory(
     // Replaced rather than changed in place, so the lock-free lookups always read a consistent set
     @Volatile
     var chapterDirs: Set<String> = emptySet(),
+    @Volatile
+    var lastModified: Long = 0L,
 )
 
 private class UniFileAsStringSerializer(private val context: Context) : KSerializer<UniFile?> {
