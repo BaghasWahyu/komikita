@@ -1,0 +1,541 @@
+import kotlin.time.Instant;
+
+CREATE TABLE library_summary(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    total_count INTEGER NOT NULL DEFAULT 0,
+    read_count INTEGER NOT NULL DEFAULT 0,
+    bookmark_count INTEGER NOT NULL DEFAULT 0,
+    latest_upload INTEGER AS Instant,
+    chapter_fetched_at INTEGER AS Instant,
+    last_read INTEGER AS Instant,
+    categories TEXT,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TRIGGER library_summary_manga_insert
+AFTER INSERT ON manga
+WHEN new.user_favorite_at IS NOT NULL
+BEGIN
+    INSERT OR IGNORE INTO library_summary(manga_id) VALUES (new.id);
+END;
+
+CREATE TRIGGER library_summary_manga_favorite
+AFTER UPDATE OF user_favorite_at ON manga
+WHEN old.user_favorite_at IS NULL AND new.user_favorite_at IS NOT NULL
+BEGIN
+    INSERT OR REPLACE INTO library_summary(
+        manga_id,
+        total_count,
+        read_count,
+        bookmark_count,
+        latest_upload,
+        chapter_fetched_at,
+        last_read,
+        categories
+    )
+    SELECT
+        new.id,
+        coalesce(C.total, 0),
+        coalesce(C.read_count, 0),
+        coalesce(C.bookmark_count, 0),
+        C.latest_upload,
+        C.fetched_at,
+        CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = new.id)
+        THEN (
+            SELECT history.read_at
+            FROM history
+            JOIN chapter ON chapter.id = history.chapter_id
+            WHERE history.manga_id = new.id
+            AND history.read_at IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator
+                WHERE excluded_scanlator.manga_id = new.id
+                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            )
+            ORDER BY history.read_at DESC
+            LIMIT 1
+        )
+        ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = new.id)
+        END,
+        (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = new.id)
+    FROM (
+        SELECT
+            count(*) AS total,
+            sum(chapter.user_read) AS read_count,
+            sum(chapter.user_bookmark) AS bookmark_count,
+            max(chapter.remote_date_upload) AS latest_upload,
+            max(chapter.state_date_fetch) AS fetched_at
+        FROM chapter
+        LEFT JOIN excluded_scanlator
+        ON chapter.manga_id = excluded_scanlator.manga_id
+        AND chapter.remote_scanlator = excluded_scanlator.scanlator
+        WHERE chapter.manga_id = new.id
+        AND excluded_scanlator.scanlator IS NULL
+    ) AS C;
+END;
+
+CREATE TRIGGER library_summary_manga_unfavorite
+AFTER UPDATE OF user_favorite_at ON manga
+WHEN old.user_favorite_at IS NOT NULL AND new.user_favorite_at IS NULL
+BEGIN
+    DELETE FROM library_summary WHERE manga_id = new.id;
+END;
+
+CREATE TRIGGER library_summary_chapter_insert
+AFTER INSERT ON chapter
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+AND (
+    new.remote_scanlator IS NULL
+    OR NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator
+        WHERE manga_id = new.manga_id AND scanlator = new.remote_scanlator
+    )
+)
+BEGIN
+    UPDATE library_summary
+    SET total_count = total_count + 1,
+        read_count = read_count + new.user_read,
+        bookmark_count = bookmark_count + new.user_bookmark,
+        latest_upload = CASE
+            WHEN new.remote_date_upload IS NULL THEN latest_upload
+            WHEN latest_upload IS NULL OR new.remote_date_upload > latest_upload THEN new.remote_date_upload
+            ELSE latest_upload
+        END,
+        chapter_fetched_at = CASE
+            WHEN chapter_fetched_at IS NULL OR new.state_date_fetch > chapter_fetched_at THEN new.state_date_fetch
+            ELSE chapter_fetched_at
+        END
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_chapter_update
+AFTER UPDATE OF user_read, user_bookmark, state_date_fetch, remote_date_upload, remote_scanlator ON chapter
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+AND old.remote_scanlator IS new.remote_scanlator
+AND (
+    new.remote_scanlator IS NULL
+    OR NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator
+        WHERE manga_id = new.manga_id AND scanlator = new.remote_scanlator
+    )
+)
+BEGIN
+    UPDATE library_summary
+    SET read_count = read_count + (new.user_read - old.user_read),
+        bookmark_count = bookmark_count + (new.user_bookmark - old.user_bookmark),
+        latest_upload = CASE
+            WHEN new.remote_date_upload IS old.remote_date_upload THEN latest_upload
+            WHEN new.remote_date_upload IS NOT NULL AND (latest_upload IS NULL OR new.remote_date_upload >= latest_upload) THEN new.remote_date_upload
+            WHEN old.remote_date_upload IS latest_upload THEN (
+                SELECT max(chapter.remote_date_upload)
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = new.manga_id
+                AND excluded_scanlator.scanlator IS NULL
+            )
+            ELSE latest_upload
+        END,
+        chapter_fetched_at = CASE
+            WHEN new.state_date_fetch = old.state_date_fetch THEN chapter_fetched_at
+            WHEN chapter_fetched_at IS NULL OR new.state_date_fetch >= chapter_fetched_at THEN new.state_date_fetch
+            WHEN old.state_date_fetch = chapter_fetched_at THEN (
+                SELECT max(chapter.state_date_fetch)
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = new.manga_id
+                AND excluded_scanlator.scanlator IS NULL
+            )
+            ELSE chapter_fetched_at
+        END
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_chapter_scanlator_update
+AFTER UPDATE OF remote_scanlator ON chapter
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+AND old.remote_scanlator IS NOT new.remote_scanlator
+BEGIN
+    UPDATE library_summary
+    SET total_count = coalesce((
+            SELECT count(*)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        read_count = coalesce((
+            SELECT sum(chapter.user_read)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        bookmark_count = coalesce((
+            SELECT sum(chapter.user_bookmark)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        latest_upload = (
+            SELECT max(chapter.remote_date_upload)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        chapter_fetched_at = (
+            SELECT max(chapter.state_date_fetch)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        last_read = CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = new.manga_id)
+        THEN (
+            SELECT history.read_at
+            FROM history
+            JOIN chapter ON chapter.id = history.chapter_id
+            WHERE history.manga_id = new.manga_id
+            AND history.read_at IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator
+                WHERE excluded_scanlator.manga_id = new.manga_id
+                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            )
+            ORDER BY history.read_at DESC
+            LIMIT 1
+        )
+        ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = new.manga_id)
+        END
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_chapter_delete
+AFTER DELETE ON chapter
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
+AND (
+    old.remote_scanlator IS NULL
+    OR NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator
+        WHERE manga_id = old.manga_id AND scanlator = old.remote_scanlator
+    )
+)
+BEGIN
+    UPDATE library_summary
+    SET total_count = total_count - 1,
+        read_count = read_count - old.user_read,
+        bookmark_count = bookmark_count - old.user_bookmark,
+        latest_upload = CASE
+            WHEN old.remote_date_upload IS latest_upload THEN (
+                SELECT max(chapter.remote_date_upload)
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = old.manga_id
+                AND excluded_scanlator.scanlator IS NULL
+            )
+            ELSE latest_upload
+        END,
+        chapter_fetched_at = CASE
+            WHEN old.state_date_fetch = chapter_fetched_at THEN (
+                SELECT max(chapter.state_date_fetch)
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = old.manga_id
+                AND excluded_scanlator.scanlator IS NULL
+            )
+            ELSE chapter_fetched_at
+        END,
+        -- Deleting a chapter cascades to history without firing history delete triggers.
+        last_read = CASE
+            WHEN last_read IS NULL THEN NULL
+            WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = old.manga_id) THEN (
+                SELECT history.read_at
+                FROM history
+                JOIN chapter ON chapter.id = history.chapter_id
+                WHERE history.manga_id = old.manga_id
+                AND history.read_at IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator
+                    WHERE excluded_scanlator.manga_id = old.manga_id
+                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                )
+                ORDER BY history.read_at DESC
+                LIMIT 1
+            )
+            ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = old.manga_id)
+        END
+    WHERE manga_id = old.manga_id;
+END;
+
+CREATE TRIGGER library_summary_history_insert
+AFTER INSERT ON history
+WHEN new.read_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+AND NOT EXISTS (
+    SELECT 1
+    FROM chapter
+    JOIN excluded_scanlator
+    ON chapter.manga_id = excluded_scanlator.manga_id
+    AND chapter.remote_scanlator = excluded_scanlator.scanlator
+    WHERE chapter.id = new.chapter_id
+)
+BEGIN
+    UPDATE library_summary
+    SET last_read = CASE
+        WHEN last_read IS NULL OR new.read_at > last_read THEN new.read_at
+        ELSE last_read
+    END
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_history_update
+AFTER UPDATE OF read_at ON history
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET last_read = CASE
+        WHEN new.read_at IS NOT NULL
+            AND (last_read IS NULL OR new.read_at >= last_read)
+            AND NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.id = new.chapter_id
+            )
+            THEN new.read_at
+        WHEN old.read_at IS last_read THEN CASE
+            WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = new.manga_id) THEN (
+                SELECT history.read_at
+                FROM history
+                JOIN chapter ON chapter.id = history.chapter_id
+                WHERE history.manga_id = new.manga_id
+                AND history.read_at IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator
+                    WHERE excluded_scanlator.manga_id = new.manga_id
+                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                )
+                ORDER BY history.read_at DESC
+                LIMIT 1
+            )
+            ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = new.manga_id)
+        END
+        ELSE last_read
+    END
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_history_delete
+AFTER DELETE ON history
+WHEN old.read_at IS NOT NULL
+AND EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET last_read = CASE
+        WHEN old.read_at IS last_read THEN CASE
+            WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = old.manga_id) THEN (
+                SELECT history.read_at
+                FROM history
+                JOIN chapter ON chapter.id = history.chapter_id
+                WHERE history.manga_id = old.manga_id
+                AND history.read_at IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM excluded_scanlator
+                    WHERE excluded_scanlator.manga_id = old.manga_id
+                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                )
+                ORDER BY history.read_at DESC
+                LIMIT 1
+            )
+            ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = old.manga_id)
+        END
+        ELSE last_read
+    END
+    WHERE manga_id = old.manga_id;
+END;
+
+CREATE TRIGGER library_summary_excluded_scanlator_insert
+AFTER INSERT ON excluded_scanlator
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET total_count = coalesce((
+            SELECT count(*)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        read_count = coalesce((
+            SELECT sum(chapter.user_read)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        bookmark_count = coalesce((
+            SELECT sum(chapter.user_bookmark)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        latest_upload = (
+            SELECT max(chapter.remote_date_upload)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        chapter_fetched_at = (
+            SELECT max(chapter.state_date_fetch)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = new.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        last_read = (
+            SELECT history.read_at
+            FROM history
+            JOIN chapter ON chapter.id = history.chapter_id
+            WHERE history.manga_id = new.manga_id
+            AND history.read_at IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator
+                WHERE excluded_scanlator.manga_id = new.manga_id
+                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            )
+            ORDER BY history.read_at DESC
+            LIMIT 1
+        )
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_excluded_scanlator_delete
+AFTER DELETE ON excluded_scanlator
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET total_count = coalesce((
+            SELECT count(*)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = old.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        read_count = coalesce((
+            SELECT sum(chapter.user_read)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = old.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        bookmark_count = coalesce((
+            SELECT sum(chapter.user_bookmark)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = old.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ), 0),
+        latest_upload = (
+            SELECT max(chapter.remote_date_upload)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = old.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        chapter_fetched_at = (
+            SELECT max(chapter.state_date_fetch)
+            FROM chapter
+            LEFT JOIN excluded_scanlator
+            ON chapter.manga_id = excluded_scanlator.manga_id
+            AND chapter.remote_scanlator = excluded_scanlator.scanlator
+            WHERE chapter.manga_id = old.manga_id
+            AND excluded_scanlator.scanlator IS NULL
+        ),
+        last_read = CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = old.manga_id)
+        THEN (
+            SELECT history.read_at
+            FROM history
+            JOIN chapter ON chapter.id = history.chapter_id
+            WHERE history.manga_id = old.manga_id
+            AND history.read_at IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM excluded_scanlator
+                WHERE excluded_scanlator.manga_id = old.manga_id
+                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            )
+            ORDER BY history.read_at DESC
+            LIMIT 1
+        )
+        ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = old.manga_id)
+        END
+    WHERE manga_id = old.manga_id;
+END;
+
+CREATE TRIGGER library_summary_manga_category_insert
+AFTER INSERT ON manga_category
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET categories = (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = new.manga_id)
+    WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER library_summary_manga_category_delete
+AFTER DELETE ON manga_category
+WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
+BEGIN
+    UPDATE library_summary
+    SET categories = (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = old.manga_id)
+    WHERE manga_id = old.manga_id;
+END;
+
+-- Deleting a category cascades to manga_category without firing manga_category delete triggers.
+CREATE TRIGGER library_summary_category_delete
+AFTER DELETE ON category
+BEGIN
+    UPDATE library_summary
+    SET categories = (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = library_summary.manga_id)
+    WHERE categories IS NOT NULL;
+END;

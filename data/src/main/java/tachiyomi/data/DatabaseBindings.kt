@@ -88,6 +88,11 @@ object DatabaseBindings {
                 start_dateAdapter = InstantColumnAdapter,
                 finish_dateAdapter = InstantColumnAdapter,
             ),
+            library_summaryAdapter = Library_summary.Adapter(
+                latest_uploadAdapter = InstantColumnAdapter,
+                chapter_fetched_atAdapter = InstantColumnAdapter,
+                last_readAdapter = InstantColumnAdapter,
+            ),
         )
     }
 }
