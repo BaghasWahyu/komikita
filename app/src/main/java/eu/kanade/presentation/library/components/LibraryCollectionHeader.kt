@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +43,6 @@ import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaGlassBackdrop
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import eu.kanade.tachiyomi.ui.library.LibraryItem
-import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredroundedfilled.ViewList
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
@@ -52,7 +50,6 @@ import mihon.icons.materialsymbols.roundedfilled.ViewModule
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.getContinueReadingMangaList
-import tachiyomi.domain.library.service.isHiddenInLibrary
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.komikita_continue_reading
 import tachiyomi.i18n.komikita_grid_view
@@ -62,7 +59,6 @@ import tachiyomi.i18n.komikita_your_collection
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GlassCardShape
 import tachiyomi.presentation.core.theme.GlassCoverShape
-import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
 internal fun LibraryCollectionHeader(
@@ -74,13 +70,9 @@ internal fun LibraryCollectionHeader(
     onContinueReading: (LibraryManga) -> Unit,
     categories: @Composable () -> Unit,
 ) {
-    // Only inspect this page's visible, filtered items, including for hidden categories.
-    val context = LocalContext.current
-    val hidden by context.appGraph.libraryPreferences.hiddenCategories.collectAsState()
-    val continueReading = remember(items, hidden) {
+    val continueReading = remember(items) {
         items.asSequence()
             .map { it.libraryManga }
-            .filterNot { it.isHiddenInLibrary(hidden) }
             .getContinueReadingMangaList()
     }
 

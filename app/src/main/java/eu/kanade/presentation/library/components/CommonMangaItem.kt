@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -97,18 +97,21 @@ fun MangaCompactGridItem(
             },
             badgesStart = coverBadgeStart,
             badgesEnd = coverBadgeEnd,
-            content = { coverWidth ->
+            content = {
                 if (title != null) {
                     CoverTextOverlay(
                         title = title,
-                        coverWidth = coverWidth,
                         onClickContinueReading = onClickContinueReading,
                     )
                 } else if (onClickContinueReading != null) {
                     GridContinueReadingButton(
-                        coverWidth = coverWidth,
                         onClick = onClickContinueReading,
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .fillMaxWidth(0.3f)
+                            .widthIn(min = 18.dp, max = 40.dp)
+                            .aspectRatio(1f),
                     )
                 }
             },
@@ -122,7 +125,6 @@ fun MangaCompactGridItem(
 @Composable
 private fun BoxScope.CoverTextOverlay(
     title: String,
-    coverWidth: Dp,
     onClickContinueReading: (() -> Unit)? = null,
 ) {
     Box(
@@ -145,7 +147,7 @@ private fun BoxScope.CoverTextOverlay(
         GridItemTitle(
             modifier = Modifier
                 .weight(1f)
-                .padding((coverWidth * 0.06f).coerceIn(2.dp, 8.dp)),
+                .padding(6.dp),
             title = title,
             style = MaterialTheme.typography.titleSmall.copy(
                 color = Color.White,
@@ -158,8 +160,10 @@ private fun BoxScope.CoverTextOverlay(
         )
         if (onClickContinueReading != null) {
             GridContinueReadingButton(
-                coverWidth = coverWidth,
                 onClick = onClickContinueReading,
+                modifier = Modifier
+                    .padding(4.dp)
+                    .size(32.dp),
             )
         }
     }
@@ -199,14 +203,20 @@ fun MangaComfortableGridItem(
                 },
                 badgesStart = coverBadgeStart,
                 badgesEnd = coverBadgeEnd,
-                content = { coverWidth ->
-                    if (onClickContinueReading != null) {
+                content = if (onClickContinueReading != null) {
+                    {
                         GridContinueReadingButton(
-                            coverWidth = coverWidth,
                             onClick = onClickContinueReading,
-                            modifier = Modifier.align(Alignment.BottomEnd),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .fillMaxWidth(0.3f)
+                                .widthIn(min = 18.dp, max = 40.dp)
+                                .aspectRatio(1f),
                         )
                     }
+                } else {
+                    null
                 },
             )
             GridItemTitle(
@@ -239,16 +249,16 @@ private fun MangaGridCover(
     cover: @Composable BoxScope.() -> Unit = {},
     badgesStart: (@Composable RowScope.() -> Unit)? = null,
     badgesEnd: (@Composable RowScope.() -> Unit)? = null,
-    content: @Composable (BoxScope.(Dp) -> Unit)? = null,
+    content: @Composable (BoxScope.() -> Unit)? = null,
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(MangaCover.Book.ratio)
             .clip(MaterialTheme.shapes.medium),
     ) {
         cover()
-        content?.invoke(this, maxWidth)
+        content?.invoke(this)
         if (badgesStart != null) {
             BadgeGroup(
                 modifier = Modifier
@@ -409,19 +419,24 @@ fun MangaListItem(
 
 @Composable
 private fun GridContinueReadingButton(
-    coverWidth: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val inset = (coverWidth * 0.04f).coerceIn(2.dp, 6.dp)
-    val availableWidth = (coverWidth - inset * 2).coerceAtLeast(0.dp)
-    val size = (coverWidth * 0.3f).coerceIn(18.dp, 40.dp).coerceAtMost(availableWidth)
-    ContinueReadingButton(
-        size = size,
-        iconSize = size * 0.6f,
+    FilledIconButton(
         onClick = onClick,
-        modifier = modifier.padding(inset),
-    )
+        shape = MaterialTheme.shapes.small,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+            contentColor = contentColorFor(MaterialTheme.colorScheme.primaryContainer),
+        ),
+        modifier = modifier,
+    ) {
+        Icon(
+            imageVector = MaterialSymbols.RoundedFilled.PlayArrow,
+            contentDescription = stringResource(MR.strings.action_resume),
+            modifier = Modifier.size(18.dp),
+        )
+    }
 }
 
 @Composable

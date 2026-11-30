@@ -124,8 +124,35 @@ class LibraryViewModel(
         ::DisplayPreferences,
     )
 
+    private val hiddenCategoriesFlow: Flow<Set<Long>> = libraryPreferences.hiddenCategories.changes()
+        .map { values -> values.mapNotNull { it.toLongOrNull() }.toSet() }
+        .distinctUntilChanged()
+
+    private val filterPreferencesFlow: Flow<FilterPreferences> = combine(
+        libraryPreferences.autoUpdateMangaRestrictions.changes(),
+        preferences.downloadedOnly.changes(),
+        libraryPreferences.filterDownloaded.changes(),
+        libraryPreferences.filterUnread.changes(),
+        libraryPreferences.filterStarted.changes(),
+        libraryPreferences.filterBookmarked.changes(),
+        libraryPreferences.filterCompleted.changes(),
+        libraryPreferences.filterIntervalCustom.changes(),
+    ) {
+        FilterPreferences(
+            skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[0] as Set<*>),
+            globalFilterDownloaded = it[1] as Boolean,
+            filterDownloaded = it[2] as TriState,
+            filterUnread = it[3] as TriState,
+            filterStarted = it[4] as TriState,
+            filterBookmarked = it[5] as TriState,
+            filterCompleted = it[6] as TriState,
+            filterIntervalCustom = it[7] as TriState,
+        )
+    }
+        .distinctUntilChanged()
+
     private val hasActiveFilters = combine(
-        getLibraryItemPreferencesFlow(),
+        filterPreferencesFlow,
         getTrackingFiltersFlow(),
     ) { prefs, trackFilters ->
         listOf(
@@ -157,17 +184,15 @@ class LibraryViewModel(
         getCategories.subscribe(),
         getFavoritesFlow(),
         combine(tracks, getTrackingFiltersFlow(), ::Pair),
-        getLibraryItemPreferencesFlow(),
-    ) { search, categories, favorites, (tracksMap, trackingFilters), itemPreferences ->
-        // Apply visibility from this preference snapshot before grouping or searching.
-        val visibleFavorites = favorites.filter { it.libraryManga.isVisibleInLibrary(itemPreferences.hiddenCategories) }
+        filterPreferencesFlow,
+    ) { search, categories, (visibleFavorites, hiddenCategories), (tracksMap, trackingFilters), filterPreferences ->
         val showSystemCategory = visibleFavorites.any { it.libraryManga.categories.contains(0) }
         LibraryData(
             isInitialized = true,
-            hiddenCategoryIds = itemPreferences.hiddenCategories,
+            hiddenCategoryIds = hiddenCategories,
             showSystemCategory = showSystemCategory,
-            categories = categories.filterNot { it.id in itemPreferences.hiddenCategories },
-            favorites = visibleFavorites.applyFilters(tracksMap, trackingFilters, itemPreferences),
+            categories = categories.filterNot { it.id in hiddenCategories },
+            favorites = visibleFavorites.applyFilters(tracksMap, trackingFilters, filterPreferences),
             tracksMap = tracksMap,
             loggedInTrackerIds = trackingFilters.keys,
         ) to search
@@ -238,7 +263,7 @@ class LibraryViewModel(
 
     private data class Library(
         val data: LibraryData,
-        val groupedFavorites: Map<Category, List</* LibraryItem */ Long>>,
+        val groupedFavorites: Map<Category, List<LibraryItem>>,
         val search: Search?,
         val semanticSearchStatus: SemanticSearchStatus?,
     )
@@ -254,13 +279,14 @@ class LibraryViewModel(
         } else {
             grouped.applySort(favoritesById, tracksMap, loggedInTrackerIds)
         }
-        return Library(this, sorted, search, status)
+        val groupedItems = sorted.mapValues { (_, ids) -> ids.mapNotNull { favoritesById[it] } }
+        return Library(this, groupedItems, search, status)
     }
 
     private fun List<LibraryItem>.applyFilters(
         trackMap: Map<Long, List<Track>>,
         trackingFilter: Map<Long, TriState>,
-        preferences: ItemPreferences,
+        preferences: FilterPreferences,
     ): List<LibraryItem> {
         val downloadedOnly = preferences.globalFilterDownloaded
         val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -421,49 +447,31 @@ class LibraryViewModel(
         }
     }
 
-    private fun getLibraryItemPreferencesFlow(): Flow<ItemPreferences> {
+    private fun getBadgePreferencesFlow(): Flow<BadgePreferences> {
         return combine(
             libraryPreferences.downloadBadge.changes(),
             libraryPreferences.unreadBadge.changes(),
             libraryPreferences.localBadge.changes(),
             libraryPreferences.languageBadge.changes(),
-            libraryPreferences.autoUpdateMangaRestrictions.changes(),
-
-            preferences.downloadedOnly.changes(),
-            libraryPreferences.filterDownloaded.changes(),
-            libraryPreferences.filterUnread.changes(),
-            libraryPreferences.filterStarted.changes(),
-            libraryPreferences.filterBookmarked.changes(),
-            libraryPreferences.filterCompleted.changes(),
-            libraryPreferences.filterIntervalCustom.changes(),
             libraryPreferences.extensionBadge.changes(),
-            libraryPreferences.hiddenCategories.changes(),
+            hiddenCategoriesFlow,
         ) {
-            ItemPreferences(
+            BadgePreferences(
                 downloadBadge = it[0] as Boolean,
                 unreadBadge = it[1] as Boolean,
                 localBadge = it[2] as Boolean,
                 languageBadge = it[3] as Boolean,
-                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[4] as Set<*>),
-                globalFilterDownloaded = it[5] as Boolean,
-                filterDownloaded = it[6] as TriState,
-                filterUnread = it[7] as TriState,
-                filterStarted = it[8] as TriState,
-                filterBookmarked = it[9] as TriState,
-                filterCompleted = it[10] as TriState,
-                filterIntervalCustom = it[11] as TriState,
-                extensionBadge = it[12] as Boolean,
-                hiddenCategories = (it[13] as Set<*>).mapNotNull { value ->
-                    (value as? String)?.toLongOrNull()
-                }.toSet(),
+                extensionBadge = it[4] as Boolean,
+                hiddenCategories = it[5] as Set<Long>,
             )
         }
+            .distinctUntilChanged()
     }
 
-    private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
+    private fun getFavoritesFlow(): Flow<Pair<List<LibraryItem>, Set<Long>>> {
         return combine(
             getLibraryManga.subscribe(),
-            getLibraryItemPreferencesFlow(),
+            getBadgePreferencesFlow(),
             downloadCache.changes.pausedWhileUnsubscribed(),
         ) { allLibraryManga, preferences, _ ->
             val libraryManga = allLibraryManga.filter { it.isVisibleInLibrary(preferences.hiddenCategories) }
@@ -471,7 +479,7 @@ class LibraryViewModel(
                 .mapTo(mutableSetOf()) { it.manga.source }
                 .associateWith { sourceManager.getOrStub(it) }
             val downloadCounts = downloadManager.getDownloadCounts(libraryManga.map { it.manga })
-            libraryManga.map { manga ->
+            val items = libraryManga.map { manga ->
                 val source = sources.getValue(manga.manga.source)
                 val downloadCount = downloadCounts.getValue(manga.id)
                 LibraryItem(
@@ -506,6 +514,7 @@ class LibraryViewModel(
                     ),
                 )
             }
+            items to preferences.hiddenCategories
         }
     }
 
@@ -654,13 +663,14 @@ class LibraryViewModel(
         }
     }
 
-    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> {
-        return libraryPreferences.displayMode.asState(viewModelScope)
-    }
+    private val displayModeState by lazy { libraryPreferences.displayMode.asState(viewModelScope) }
+    private val portraitColumnsState by lazy { libraryPreferences.portraitColumns.asState(viewModelScope) }
+    private val landscapeColumnsState by lazy { libraryPreferences.landscapeColumns.asState(viewModelScope) }
+
+    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> = displayModeState
 
     fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
-        return (if (isLandscape) libraryPreferences.landscapeColumns else libraryPreferences.portraitColumns)
-            .asState(viewModelScope)
+        return if (isLandscape) landscapeColumnsState else portraitColumnsState
     }
 
     fun getRandomLibraryItemForCurrentCategory(): LibraryItem? {
@@ -747,9 +757,9 @@ class LibraryViewModel(
         selection.update { selection ->
             selection.mutate { list ->
                 val itemIds = state.getItemsForCategoryId(state.activeCategory?.id).fastMap { it.id }
-                val (toRemove, toAdd) = itemIds.partition { it in list }
-                list.removeAll(toRemove)
-                list.addAll(toAdd)
+                itemIds.forEach { id ->
+                    if (!list.remove(id)) list.add(id)
+                }
             }
         }
     }
@@ -823,15 +833,18 @@ class LibraryViewModel(
     }
 
     @Immutable
-    private data class ItemPreferences(
+    private data class BadgePreferences(
         val downloadBadge: Boolean,
         val unreadBadge: Boolean,
         val localBadge: Boolean,
         val languageBadge: Boolean,
         val extensionBadge: Boolean,
         val hiddenCategories: Set<Long>,
-        val skipOutsideReleasePeriod: Boolean,
+    )
 
+    @Immutable
+    private data class FilterPreferences(
+        val skipOutsideReleasePeriod: Boolean,
         val globalFilterDownloaded: Boolean,
         val filterDownloaded: TriState,
         val filterUnread: TriState,
@@ -869,7 +882,7 @@ class LibraryViewModel(
         val dialog: Dialog? = null,
         val libraryData: LibraryData = LibraryData(),
         private val activeCategoryIndex: Int = 0,
-        private val groupedFavorites: Map<Category, List</* LibraryItem */ Long>> = emptyMap(),
+        private val groupedFavorites: Map<Category, List<LibraryItem>> = emptyMap(),
     ) {
         val displayedCategories: List<Category> = groupedFavorites.keys.toList()
 
@@ -893,7 +906,7 @@ class LibraryViewModel(
         }
 
         fun getItemsForCategory(category: Category): List<LibraryItem> {
-            return groupedFavorites[category].orEmpty().mapNotNull { libraryData.favoritesById[it] }
+            return groupedFavorites[category].orEmpty()
         }
 
         fun getItemCountForCategory(category: Category): Int? {

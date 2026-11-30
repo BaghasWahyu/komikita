@@ -15,7 +15,6 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
-import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.updates.UpdatesUiModel
@@ -37,7 +36,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -112,13 +110,15 @@ class UpdatesViewModel(
     }
 
     init {
-        viewModelScope.launch {
+        (viewModelScope + subscriberGate).launch {
             downloadManager.statusFlow()
+                .pausedWhileUnsubscribed()
                 .catch { logcat(LogPriority.ERROR, it) }
                 .collect(this@UpdatesViewModel::updateDownloadState)
         }
-        viewModelScope.launch {
+        (viewModelScope + subscriberGate).launch {
             downloadManager.progressFlow()
+                .pausedWhileUnsubscribed()
                 .catch { logcat(LogPriority.ERROR, it) }
                 .collect { downloadProgress[it.chapter.id] = it.progress }
         }
@@ -142,28 +142,52 @@ class UpdatesViewModel(
         }
     }
 
-    private val hasActiveFilters = getUpdatesItemPreferenceFlow()
-        .map { prefs ->
+    private val sqlFilterPreferences: Flow<SqlFilterPreferences> = combine(
+        updatesPreferences.filterUnread.changes(),
+        updatesPreferences.filterStarted.changes(),
+        updatesPreferences.filterBookmarked.changes(),
+        updatesPreferences.filterExcludedScanlators.changes(),
+        updatesPreferences.filterIncludedCategories.changes(),
+        updatesPreferences.filterExcludedCategories.changes(),
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        SqlFilterPreferences(
+            filterUnread = it[0] as TriState,
+            filterStarted = it[1] as TriState,
+            filterBookmarked = it[2] as TriState,
+            filterExcludedScanlators = it[3] as Boolean,
+            filterIncludedCategories = it[4] as List<Long>,
+            filterExcludedCategories = it[5] as List<Long>,
+        )
+    }
+        .distinctUntilChanged()
+
+    private val filterDownloadedFlow: Flow<TriState> = updatesPreferences.filterDownloaded.changes()
+        .distinctUntilChanged()
+
+    private val hasActiveFilters = combine(
+        sqlFilterPreferences,
+        filterDownloadedFlow,
+    ) { prefs, filterDownloaded ->
+        listOf(
+            prefs.filterUnread,
+            filterDownloaded,
+            prefs.filterStarted,
+            prefs.filterBookmarked,
+        )
+            .any { it != TriState.DISABLED } ||
+            prefs.filterExcludedScanlators ||
             listOf(
-                prefs.filterUnread,
-                prefs.filterDownloaded,
-                prefs.filterStarted,
-                prefs.filterBookmarked,
+                prefs.filterIncludedCategories,
+                prefs.filterExcludedCategories,
             )
-                .any { it != TriState.DISABLED } ||
-                prefs.filterExcludedScanlators ||
-                listOf(
-                    prefs.filterIncludedCategories,
-                    prefs.filterExcludedCategories,
-                )
-                    .any { it.isNotEmpty() }
-        }
+                .any { it.isNotEmpty() }
+    }
         .distinctUntilChanged()
 
     private val updateItems = combine(
-        // needed for SQL filters (unread, started, bookmarked, etc)
-        getUpdatesItemPreferenceFlow()
-            .distinctUntilChanged()
+        // Only SQL-backed filters re-query the database.
+        sqlFilterPreferences
             .flatMapLatest {
                 getUpdates.subscribe(
                     Clock.System.now().minus(3, DateTimeUnit.MONTH, TimeZone.currentSystemDefault()),
@@ -177,49 +201,55 @@ class UpdatesViewModel(
             },
         downloadCache.changes.pausedWhileUnsubscribed(),
         downloadManager.queueState.pausedWhileUnsubscribed(),
-        // needed for Kotlin filters (downloaded)
-        getUpdatesItemPreferenceFlow().distinctUntilChanged { old, new ->
-            old.filterDownloaded == new.filterDownloaded
-        },
-    ) { updates, _, _, itemPreferences ->
+        filterDownloadedFlow,
+    ) { updates, _, _, filterDownloaded ->
         updates
             .toUpdateItems()
-            .applyFilters(itemPreferences)
+            .applyFilters(filterDownloaded)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
-    val state: StateFlow<State> = combine(
+    private val renderedItems = combine(
         updateItems,
         selectedChapterIds,
         queuedDownloadStates.pausedWhileUnsubscribed(),
+    ) { items, selectedIds, downloads ->
+        if (items == null) return@combine null
+        val mapped = items.map { item ->
+            val downloadState = downloads[item.update.chapterId]
+            item.copy(
+                selected = item.update.chapterId in selectedIds,
+                downloadStateProvider = if (downloadState != null) {
+                    { downloadState }
+                } else {
+                    item.downloadStateProvider
+                },
+            )
+        }
+        mapped to mapped.toUiModels()
+    }
+        .flowOn(Dispatchers.Default)
+
+    val state: StateFlow<State> = combine(
+        renderedItems,
         dialog,
         hasActiveFilters,
-    ) { items, selectedIds, downloads, dialog, hasActiveFilters ->
+    ) { rendered, dialog, hasActiveFilters ->
         State(
-            isLoading = items == null,
+            isLoading = rendered == null,
             hasActiveFilters = hasActiveFilters,
-            items = items.orEmpty().map { item ->
-                val downloadState = downloads[item.update.chapterId]
-                item.copy(
-                    selected = item.update.chapterId in selectedIds,
-                    downloadStateProvider = if (downloadState != null) {
-                        { downloadState }
-                    } else {
-                        item.downloadStateProvider
-                    },
-                )
-            },
+            items = rendered?.first.orEmpty(),
+            uiModels = rendered?.second.orEmpty(),
             dialog = dialog,
         )
     }
-        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
 
     private fun List<UpdatesItem>.applyFilters(
-        preferences: ItemPreferences,
+        filterDownloaded: TriState,
     ): List<UpdatesItem> {
-        val filterDownloaded = preferences.filterDownloaded
+        if (filterDownloaded == TriState.DISABLED) return this
 
         val filterFnDownloaded: (UpdatesItem) -> Boolean = {
             applyFilter(filterDownloaded) {
@@ -229,6 +259,21 @@ class UpdatesViewModel(
 
         return fastFilter {
             filterFnDownloaded(it)
+        }
+    }
+
+    private fun List<UpdatesItem>.toUiModels(): List<UpdatesUiModel> {
+        if (isEmpty()) return emptyList()
+        return buildList(size + 16) {
+            var lastDate: kotlinx.datetime.LocalDate? = null
+            for (item in this@toUiModels) {
+                val date = item.update.dateFetch.toLocalDate()
+                if (date != lastDate) {
+                    add(UpdatesUiModel.Header(date))
+                    lastDate = date
+                }
+                add(UpdatesUiModel.Item(item))
+            }
         }
     }
 
@@ -457,36 +502,12 @@ class UpdatesViewModel(
         libraryPreferences.newUpdatesCount.set(0)
     }
 
-    private fun getUpdatesItemPreferenceFlow(): Flow<ItemPreferences> {
-        return combine(
-            updatesPreferences.filterDownloaded.changes(),
-            updatesPreferences.filterUnread.changes(),
-            updatesPreferences.filterStarted.changes(),
-            updatesPreferences.filterBookmarked.changes(),
-            updatesPreferences.filterExcludedScanlators.changes(),
-            updatesPreferences.filterIncludedCategories.changes(),
-            updatesPreferences.filterExcludedCategories.changes(),
-        ) {
-            @Suppress("UNCHECKED_CAST")
-            ItemPreferences(
-                filterDownloaded = it[0] as TriState,
-                filterUnread = it[1] as TriState,
-                filterStarted = it[2] as TriState,
-                filterBookmarked = it[3] as TriState,
-                filterExcludedScanlators = it[4] as Boolean,
-                filterIncludedCategories = it[5] as List<Long>,
-                filterExcludedCategories = it[6] as List<Long>,
-            )
-        }
-    }
-
     fun showFilterDialog() {
         dialog.update { Dialog.FilterSheet }
     }
 
     @Immutable
-    private data class ItemPreferences(
-        val filterDownloaded: TriState,
+    private data class SqlFilterPreferences(
         val filterUnread: TriState,
         val filterStarted: TriState,
         val filterBookmarked: TriState,
@@ -500,24 +521,13 @@ class UpdatesViewModel(
         val isLoading: Boolean = true,
         val hasActiveFilters: Boolean = false,
         val items: List<UpdatesItem> = listOf(),
+        val uiModels: List<UpdatesUiModel> = listOf(),
         val dialog: Dialog? = null,
     ) {
         val selected = items.filter { it.selected }
         val selectionMode = selected.isNotEmpty()
 
-        fun getUiModel(): List<UpdatesUiModel> {
-            return items
-                .map { UpdatesUiModel.Item(it) }
-                .insertSeparators { before, after ->
-                    val beforeDate = before?.item?.update?.dateFetch?.toLocalDate()
-                    val afterDate = after?.item?.update?.dateFetch?.toLocalDate()
-                    when {
-                        beforeDate != afterDate && afterDate != null -> UpdatesUiModel.Header(afterDate)
-                        // Return null to avoid adding a separator between two items.
-                        else -> null
-                    }
-                }
-        }
+        fun getUiModel(): List<UpdatesUiModel> = uiModels
     }
 
     sealed interface Dialog {
