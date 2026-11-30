@@ -94,7 +94,7 @@ class ChapterLoader(
      */
     private suspend fun getPageLoader(chapter: ReaderChapter): PageLoader {
         val dbChapter = chapter.chapter
-        val isDownloaded = downloadManager.isChapterDownloadedOnDisk(
+        val chapterDir = downloadManager.findChapterDir(
             dbChapter.name,
             dbChapter.scanlator,
             dbChapter.url,
@@ -102,13 +102,14 @@ class ChapterLoader(
             source,
         )
         return when {
-            isDownloaded -> DownloadPageLoader(
+            chapterDir != null -> DownloadPageLoader(
                 context,
                 chapter,
                 manga,
                 source,
                 downloadManager,
                 downloadProvider,
+                chapterDir,
             )
             source is LocalSource -> source.getFormat(chapter.chapter.toSChapter()).let { format ->
                 when (format) {

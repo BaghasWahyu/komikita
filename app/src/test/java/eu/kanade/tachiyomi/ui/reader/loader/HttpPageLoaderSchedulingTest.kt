@@ -34,7 +34,7 @@ class HttpPageLoaderSchedulingTest {
             awaitCancellation()
         }
         val downloadManager = mockk<DownloadManager>()
-        coEvery { downloadManager.isChapterDownloadedOnDisk(any(), any(), any(), any(), any()) } returns false
+        coEvery { downloadManager.findChapterDir(any(), any(), any(), any(), any()) } returns null
         val loader =
             ChapterLoader(mockk(), downloadManager, mockk(), cache, backgroundScope, { false }, Manga.create(), source)
 

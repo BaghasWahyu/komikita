@@ -170,6 +170,10 @@ class DownloadManager(
      */
     suspend fun buildPageList(source: Source, manga: Manga, chapter: Chapter): List<Page> {
         val chapterDir = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, source)
+        return buildPageList(chapterDir)
+    }
+
+    suspend fun buildPageList(chapterDir: com.hippo.unifile.UniFile?): List<Page> {
         val files = withContext(Dispatchers.IO) {
             chapterDir?.listFiles().orEmpty()
                 .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
@@ -229,6 +233,21 @@ class DownloadManager(
         source: Source,
     ): Boolean {
         return provider.findChapterDir(chapterName, chapterScanlator, chapterUrl, mangaTitle, source) != null
+    }
+
+    suspend fun findChapterDir(
+        chapterName: String,
+        chapterScanlator: String?,
+        chapterUrl: String,
+        mangaTitle: String,
+        source: Source,
+    ): com.hippo.unifile.UniFile? {
+        if (!cache.isInitializing.value &&
+            !cache.isChapterDownloaded(chapterName, chapterScanlator, chapterUrl, mangaTitle, source.id)
+        ) {
+            return null
+        }
+        return provider.findChapterDir(chapterName, chapterScanlator, chapterUrl, mangaTitle, source)
     }
 
     /**

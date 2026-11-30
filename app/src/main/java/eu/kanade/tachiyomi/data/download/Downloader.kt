@@ -836,8 +836,11 @@ class Downloader(
     /**
      * Removes [chapters] from the queue, keeping the state of the downloads that stay.
      */
-    suspend fun dequeue(chapters: List<Chapter>) = editQueue {
+    suspend fun dequeue(chapters: List<Chapter>) = lock.withLock {
         removeFromQueue(chapters)
+        if (isRunning && queueState.value.isEmpty()) {
+            stopLocked()
+        }
     }
 
     private suspend inline fun editQueue(edit: () -> Unit) = lock.withLock {

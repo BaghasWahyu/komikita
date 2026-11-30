@@ -402,45 +402,55 @@ class DownloadCache(
             // A stored stub can share its name with an installed source, so a folder can belong to several ids
             val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
-            rootDownloadsDirMutex.withLock {
-                val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
+            // Build the new snapshot outside the mutex so active download/delete operations aren't blocked.
+            val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
 
-                updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
-                    .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                    .flatMap { dir ->
-                        val sourceDir = SourceDirectory(dir)
-                        sourceIdsByDirName[dir.name!!.lowercase()].orEmpty().map { it to sourceDir }
-                    }
-                    .toMap()
+            updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
+                .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                .flatMap { dir ->
+                    val sourceDir = SourceDirectory(dir)
+                    sourceIdsByDirName[dir.name!!.lowercase()].orEmpty().map { it to sourceDir }
+                }
+                .toMap()
 
-                updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
-                    async {
-                        sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
-                            .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                            .associate { it.name!! to MangaDirectory(it) }
+            val mangaScanSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+            updatedRootDir.sourceDirs.values.distinct().map { sourceDir ->
+                async {
+                    sourceDir.mangaDirs = sourceDir.dir?.listFiles().orEmpty()
+                        .filter { it.isDirectory && !it.name.isNullOrBlank() }
+                        .associate { it.name!! to MangaDirectory(it) }
 
-                        sourceDir.mangaDirs.values.forEach { mangaDir ->
-                            val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
-                                .mapNotNull {
-                                    when {
-                                        // Ignore incomplete downloads
-                                        it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
-                                        // Folder of images
-                                        it.isDirectory -> it.name
-                                        // CBZ files
-                                        it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
-                                        // Anything else is irrelevant
-                                        else -> null
+                    sourceDir.mangaDirs.values.map { mangaDir ->
+                        async {
+                            mangaScanSemaphore.acquire()
+                            try {
+                                val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
+                                    .mapNotNull {
+                                        when {
+                                            // Ignore incomplete downloads
+                                            it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
+                                            // Folder of images
+                                            it.isDirectory -> it.name
+                                            // CBZ files
+                                            it.isFile && it.extension == "cbz" -> it.nameWithoutExtension
+                                            // Anything else is irrelevant
+                                            else -> null
+                                        }
                                     }
-                                }
-                                .toSet()
+                                    .toSet()
 
-                            mangaDir.chapterDirs = chapterDirs
+                                mangaDir.chapterDirs = chapterDirs
+                            } finally {
+                                mangaScanSemaphore.release()
+                            }
                         }
                     }
+                        .awaitAll()
                 }
-                    .awaitAll()
+            }
+                .awaitAll()
 
+            rootDownloadsDirMutex.withLock {
                 rootDownloadsDir = updatedRootDir
             }
 

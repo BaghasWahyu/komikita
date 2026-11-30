@@ -301,7 +301,7 @@ class DownloadProvider(
         )
         val legacyChapterDirNames = getLegacyChapterDirNames(parts)
 
-        return buildList {
+        return buildSet {
             // Folder of images
             add(chapterDirName)
             // Archived chapters
@@ -312,7 +312,7 @@ class DownloadProvider(
                 add(it)
                 add("$it.cbz")
             }
-        }
+        }.toList()
     }
 }
 

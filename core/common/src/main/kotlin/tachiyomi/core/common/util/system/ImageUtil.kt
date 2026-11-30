@@ -34,10 +34,13 @@ import kotlin.math.min
 
 object ImageUtil {
 
+    private val NON_IMAGE_EXTENSIONS = setOf("xml", "nomedia", "txt", "json")
+
     fun isImage(name: String?, openStream: (() -> InputStream)? = null): Boolean {
         if (name == null) return false
 
-        val extension = name.substringAfterLast('.')
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (extension in NON_IMAGE_EXTENSIONS) return false
         return ImageType.entries.any { it.extension == extension } || openStream?.let { findImageType(it) } != null
     }
 

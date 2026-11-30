@@ -209,10 +209,10 @@ internal class HttpPageLoader(
         }
             .filter { it.index in window }
             .rollingChunked(chunkStartSize, chunkEndSize)
-            .also(onNewChunks)
 
         // Every visible page holder calls loadPage, so this runs concurrently
         synchronized(chunkProcessLock) {
+            onNewChunks(chunks)
             chunkProcessJob?.cancel()
             chunkProcessJob = scope.launch {
                 for (chunk in chunks) {

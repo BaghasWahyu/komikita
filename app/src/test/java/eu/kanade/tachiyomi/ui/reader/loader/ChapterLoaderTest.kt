@@ -39,7 +39,7 @@ class ChapterLoaderTest {
         every { getFormat(any()) } returns Format.Archive(file)
     }
     private val downloadManager = mockk<DownloadManager> {
-        coEvery { isChapterDownloadedOnDisk(any(), any(), any(), any(), any()) } returns false
+        coEvery { findChapterDir(any(), any(), any(), any(), any()) } returns null
     }
 
     @BeforeEach
