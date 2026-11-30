@@ -118,7 +118,8 @@ class StatsViewModel(
                 val visible = activity.filterNot { it.mangaId in hidden }
                 Triple(visible, year, visible.readingRecap(year))
             }.collect { (activity, year, recap) ->
-                val topTitles = recap.topMangaIds.mapNotNull { getManga.await(it)?.title }
+                val mangasById = getManga.awaitAll(recap.topMangaIds).associateBy { it.id }
+                val topTitles = recap.topMangaIds.mapNotNull { mangasById[it]?.title }
                 state.update { previous ->
                     (previous as StatsScreenState.Success).copy(
                         reading = recap,

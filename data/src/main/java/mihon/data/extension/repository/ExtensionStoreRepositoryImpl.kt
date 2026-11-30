@@ -54,7 +54,9 @@ class ExtensionStoreRepositoryImpl(
         )
 
     override suspend fun insert(indexUrl: String): Result<Unit> {
-        return service.fetch(indexUrl).mapCatching { saveStore(it, indexUrl) }
+        return service.fetch(indexUrl).mapCatching {
+            database.transaction { saveStoreInTransaction(it, indexUrl) }
+        }
     }
 
     override suspend fun insertFromPreference(indexUrl: String, name: String) {
@@ -87,11 +89,17 @@ class ExtensionStoreRepositoryImpl(
                     .getOrNull()
                     ?.let { store.indexUrl to it }
             }
-            refreshed.forEach { (indexUrl, store) ->
-                try {
-                    saveStore(store, indexUrl, isRefresh = true)
-                } catch (_: SigningKeyChangedException) {
-                    logcat(LogPriority.WARN) { "Ignored signing key change for extension store '${store.name}'" }
+            if (refreshed.isNotEmpty()) {
+                database.transaction {
+                    refreshed.forEach { (indexUrl, store) ->
+                        try {
+                            saveStoreInTransaction(store, indexUrl, isRefresh = true)
+                        } catch (_: SigningKeyChangedException) {
+                            logcat(LogPriority.WARN) {
+                                "Ignored signing key change for extension store '${store.name}'"
+                            }
+                        }
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -101,15 +109,17 @@ class ExtensionStoreRepositoryImpl(
         }
     }
 
-    override suspend fun upsert(store: ExtensionStore) = saveStore(store)
+    override suspend fun upsert(store: ExtensionStore) = database.transaction {
+        saveStoreInTransaction(store)
+    }
 
-    private suspend fun saveStore(
+    private suspend fun saveStoreInTransaction(
         store: ExtensionStore,
         indexUrl: String = store.indexUrl,
         isRefresh: Boolean = false,
-    ) = database.transaction {
+    ) {
         val currentKey = getSigningKey(indexUrl)
-        if (isRefresh && currentKey == null) return@transaction
+        if (isRefresh && currentKey == null) return
 
         checkSigningKey(currentKey, store.signingKey)
         if (indexUrl != store.indexUrl) {

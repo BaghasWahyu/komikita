@@ -11,7 +11,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.manga.interactor.GetManga
-import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 
 /**
@@ -99,13 +98,12 @@ class DownloadStore(
 
         val downloads = mutableListOf<Download>()
         if (objs.isNotEmpty()) {
-            val cachedManga = mutableMapOf<Long, Manga?>()
+            val mangasById = getManga.awaitAll(objs.map { it.mangaId }).associateBy { it.id }
+            val chaptersById = getChapter.awaitAll(objs.map { it.chapterId }).associateBy { it.id }
             for ((mangaId, chapterId) in objs) {
-                val manga = cachedManga.getOrPut(mangaId) {
-                    getManga.await(mangaId)
-                } ?: continue
+                val manga = mangasById[mangaId] ?: continue
                 val source = sourceManager.get(manga.source) as? HttpSource ?: continue
-                val chapter = getChapter.await(chapterId) ?: continue
+                val chapter = chaptersById[chapterId] ?: continue
                 downloads.add(Download(source, manga, chapter))
             }
         }

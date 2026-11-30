@@ -40,9 +40,11 @@ class DelayedTrackingUpdateWorker(private val context: Context, workerParams: Wo
         }
 
         withContext(Dispatchers.IO) {
-            delayedTrackingStore.getItems()
+            val items = delayedTrackingStore.getItems()
+            val tracksById = getTracks.awaitAll(items.map { it.trackId }).associateBy { it.id }
+            items
                 .mapNotNull {
-                    val track = getTracks.awaitOne(it.trackId)
+                    val track = tracksById[it.trackId]
                     if (track == null) {
                         delayedTrackingStore.remove(it.trackId)
                     }

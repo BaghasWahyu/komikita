@@ -101,11 +101,19 @@ class ChapterRepositoryImpl(
             .awaitAsList()
     }
 
-    override suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>> {
-        return database.chapterQueries
-            .getChaptersByMangaIds(mangaIds, ::mapChapter)
-            .awaitAsList()
-            .groupBy { it.mangaId }
+    override suspend fun getChaptersByMangaIds(
+        mangaIds: List<Long>,
+        applyScanlatorFilter: Boolean,
+    ): Map<Long, List<Chapter>> {
+        if (mangaIds.isEmpty()) return emptyMap()
+        return mangaIds.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            val query = if (applyScanlatorFilter) {
+                database.chapterQueries.getFilteredChaptersByMangaIds(chunk, ::mapChapter)
+            } else {
+                database.chapterQueries.getChaptersByMangaIds(chunk, ::mapChapter)
+            }
+            query.awaitAsList()
+        }.groupBy { it.mangaId }
     }
 
     override suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary {
@@ -150,10 +158,28 @@ class ChapterRepositoryImpl(
             .awaitAsList()
     }
 
+    override suspend fun getBookmarkedChaptersByMangaIds(mangaIds: Collection<Long>): Map<Long, List<Chapter>> {
+        if (mangaIds.isEmpty()) return emptyMap()
+        return mangaIds.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.chapterQueries
+                .getBookmarkedChaptersByMangaIds(chunk, ::mapChapter)
+                .awaitAsList()
+        }.groupBy { it.mangaId }
+    }
+
     override suspend fun getChapterById(id: Long): Chapter? {
         return database.chapterQueries
             .getChapterById(id, ::mapChapter)
             .awaitAsOneOrNull()
+    }
+
+    override suspend fun getChaptersByIds(ids: Collection<Long>): List<Chapter> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.chapterQueries
+                .getChaptersByIds(chunk, ::mapChapter)
+                .awaitAsList()
+        }
     }
 
     override suspend fun getChapterByMangaIdAsFlow(mangaId: Long, applyScanlatorFilter: Boolean): Flow<List<Chapter>> {
@@ -170,6 +196,15 @@ class ChapterRepositoryImpl(
         return database.chapterQueries
             .getChapterByUrlAndMangaId(mangaId = mangaId, remoteUrl = url, mapper = ::mapChapter)
             .awaitAsOneOrNull()
+    }
+
+    override suspend fun getChaptersByUrlsAndMangaId(urls: Collection<String>, mangaId: Long): List<Chapter> {
+        if (urls.isEmpty()) return emptyList()
+        return urls.distinct().chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.chapterQueries
+                .getChaptersByUrlsAndMangaId(mangaId = mangaId, remoteUrls = chunk, mapper = ::mapChapter)
+                .awaitAsList()
+        }
     }
 
     private fun mapChapter(

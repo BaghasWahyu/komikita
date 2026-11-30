@@ -1,5 +1,6 @@
 package tachiyomi.data.source
 
+import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -30,8 +31,26 @@ class StubSourceRepositoryImpl(
             .awaitAsOneOrNull()
     }
 
+    override suspend fun getStubSourcesByIds(ids: Collection<Long>): List<StubSource> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.distinct().chunked(500).flatMap { chunk ->
+            database.sourceQueries
+                .findByIds(chunk, ::mapStubSource)
+                .awaitAsList()
+        }
+    }
+
     override suspend fun upsertStubSource(id: Long, lang: String, name: String) {
         database.sourceQueries.upsert(id = id, name = name, language = lang)
+    }
+
+    override suspend fun upsertStubSources(sources: List<StubSource>) {
+        if (sources.isEmpty()) return
+        database.transaction {
+            sources.forEach { source ->
+                database.sourceQueries.upsert(id = source.id, name = source.name, language = source.lang)
+            }
+        }
     }
 
     private fun mapStubSource(

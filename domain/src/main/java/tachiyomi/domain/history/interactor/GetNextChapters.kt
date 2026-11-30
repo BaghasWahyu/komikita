@@ -6,6 +6,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.manga.model.Manga
 import kotlin.math.max
 
 @Inject
@@ -29,6 +30,19 @@ class GetNextChapters(
             chapters.filterNot { it.read }
         } else {
             chapters
+        }
+    }
+
+    suspend fun awaitAll(mangas: Collection<Manga>, onlyUnread: Boolean = true): Map<Long, List<Chapter>> {
+        if (mangas.isEmpty()) return emptyMap()
+        val chaptersByMangaId = getChaptersByMangaId.awaitAll(
+            mangaIds = mangas.map { it.id },
+            applyScanlatorFilter = true,
+        )
+        return mangas.associate { manga ->
+            val chapters = chaptersByMangaId[manga.id].orEmpty()
+                .sortedWith(getChapterSort(manga, sortDescending = false))
+            manga.id to if (onlyUnread) chapters.filterNot { it.read } else chapters
         }
     }
 

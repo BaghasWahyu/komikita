@@ -167,20 +167,18 @@ class NotificationReceiver : BroadcastReceiver() {
      */
     private fun markAsRead(chapterUrls: Array<String>, mangaId: Long) {
         launchAsync {
-            val toUpdate = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
-                .map {
-                    if (downloadPreferences.removeAfterMarkedAsRead.get()) {
-                        val manga = getManga.await(mangaId)
-                        if (manga != null) {
-                            val source = sourceManager.get(manga.source)
-                            if (source != null) {
-                                downloadManager.deleteChapters(listOf(it), manga, source)
-                            }
-                        }
-                    }
-                    ChapterUpdate(it.id) { read = true }
+            val chaptersByUrl = getChapter.awaitAll(chapterUrls.toList(), mangaId).associateBy { it.url }
+            val chapters = chapterUrls.mapNotNull { chaptersByUrl[it] }
+            if (chapters.isEmpty()) return@launchAsync
+
+            if (downloadPreferences.removeAfterMarkedAsRead.get()) {
+                val manga = getManga.await(mangaId)
+                val source = manga?.let { sourceManager.get(it.source) }
+                if (manga != null && source != null) {
+                    downloadManager.deleteChapters(chapters, manga, source)
                 }
-            updateChapter.awaitAll(toUpdate)
+            }
+            updateChapter.awaitAll(chapters.map { ChapterUpdate(it.id) { read = true } })
         }
     }
 
@@ -193,7 +191,8 @@ class NotificationReceiver : BroadcastReceiver() {
     private fun downloadChapters(chapterUrls: Array<String>, mangaId: Long) {
         launchAsync {
             val manga = getManga.await(mangaId) ?: return@launchAsync
-            val chapters = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
+            val chaptersByUrl = getChapter.awaitAll(chapterUrls.toList(), mangaId).associateBy { it.url }
+            val chapters = chapterUrls.mapNotNull { chaptersByUrl[it] }
             downloadManager.downloadChapters(manga, chapters)
         }
     }

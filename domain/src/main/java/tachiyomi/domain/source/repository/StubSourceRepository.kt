@@ -8,5 +8,9 @@ interface StubSourceRepository {
 
     suspend fun getStubSource(id: Long): StubSource?
 
+    suspend fun getStubSourcesByIds(ids: Collection<Long>): List<StubSource>
+
     suspend fun upsertStubSource(id: Long, lang: String, name: String)
+
+    suspend fun upsertStubSources(sources: List<StubSource>)
 }

@@ -19,4 +19,13 @@ class GetBookmarkedChaptersByMangaId(
             emptyList()
         }
     }
+
+    suspend fun awaitAll(mangaIds: Collection<Long>): Map<Long, List<Chapter>> {
+        return try {
+            chapterRepository.getBookmarkedChaptersByMangaIds(mangaIds)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyMap()
+        }
+    }
 }

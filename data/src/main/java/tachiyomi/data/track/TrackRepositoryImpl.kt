@@ -25,6 +25,15 @@ class TrackRepositoryImpl(
             .awaitAsOneOrNull()
     }
 
+    override suspend fun getTracksByIds(ids: Collection<Long>): List<Track> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.distinct().chunked(500).flatMap { chunk ->
+            database.manga_trackQueries
+                .getTracksByIds(chunk, TrackMapper::mapTrack)
+                .awaitAsList()
+        }
+    }
+
     override suspend fun getTracksByMangaId(mangaId: Long): List<Track> {
         return database.manga_trackQueries
             .getTracksByMangaId(mangaId, TrackMapper::mapTrack)

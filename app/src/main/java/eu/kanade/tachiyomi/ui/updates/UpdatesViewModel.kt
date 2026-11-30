@@ -351,10 +351,11 @@ class UpdatesViewModel(
      */
     fun markUpdatesRead(updates: List<UpdatesItem>, read: Boolean) {
         appScope.launch {
+            val chaptersById = getChapter.awaitAll(updates.map { it.update.chapterId }).associateBy { it.id }
             setReadStatus.await(
                 read = read,
                 chapters = updates
-                    .mapNotNull { getChapter.await(it.update.chapterId) }
+                    .mapNotNull { chaptersById[it.update.chapterId] }
                     .toTypedArray(),
             )
         }
@@ -381,13 +382,14 @@ class UpdatesViewModel(
      */
     private fun downloadChapters(updatesItem: List<UpdatesItem>) {
         appScope.launch {
-            val groupedUpdates = updatesItem.groupBy { it.update.mangaId }.values
-            for (updates in groupedUpdates) {
-                val mangaId = updates.first().update.mangaId
-                val manga = getManga.await(mangaId) ?: continue
+            val groupedUpdates = updatesItem.groupBy { it.update.mangaId }
+            val mangasById = getManga.awaitAll(groupedUpdates.keys).associateBy { it.id }
+            val chaptersById = getChapter.awaitAll(updatesItem.map { it.update.chapterId }).associateBy { it.id }
+            for ((mangaId, updates) in groupedUpdates) {
+                val manga = mangasById[mangaId] ?: continue
                 // Don't download if source isn't available
                 sourceManager.get(manga.source) ?: continue
-                val chapters = updates.mapNotNull { getChapter.await(it.update.chapterId) }
+                val chapters = updates.mapNotNull { chaptersById[it.update.chapterId] }
                 downloadManager.downloadChapters(manga, chapters)
             }
         }
@@ -400,15 +402,15 @@ class UpdatesViewModel(
      */
     fun deleteChapters(updatesItem: List<UpdatesItem>) {
         appScope.launch {
-            updatesItem
-                .groupBy { it.update.mangaId }
-                .entries
-                .forEach { (mangaId, updates) ->
-                    val manga = getManga.await(mangaId) ?: return@forEach
-                    val source = sourceManager.get(manga.source) ?: return@forEach
-                    val chapters = updates.mapNotNull { getChapter.await(it.update.chapterId) }
-                    downloadManager.deleteChapters(chapters, manga, source)
-                }
+            val groupedUpdates = updatesItem.groupBy { it.update.mangaId }
+            val mangasById = getManga.awaitAll(groupedUpdates.keys).associateBy { it.id }
+            val chaptersById = getChapter.awaitAll(updatesItem.map { it.update.chapterId }).associateBy { it.id }
+            groupedUpdates.forEach { (mangaId, updates) ->
+                val manga = mangasById[mangaId] ?: return@forEach
+                val source = sourceManager.get(manga.source) ?: return@forEach
+                val chapters = updates.mapNotNull { chaptersById[it.update.chapterId] }
+                downloadManager.deleteChapters(chapters, manga, source)
+            }
         }
         toggleAllSelection(false)
     }

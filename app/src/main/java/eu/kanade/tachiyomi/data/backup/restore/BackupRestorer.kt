@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -157,12 +158,17 @@ class BackupRestorer(
 
     // Without a stub, a source that isn't installed has no name for the next backup to write
     private suspend fun restoreSourceNames(backupSources: List<BackupSource>) {
-        backupSources
-            .filter { it.name.isNotBlank() }
-            .filter {
-                sourceManager.get(it.sourceId) == null && stubSourceRepository.getStubSource(it.sourceId) == null
-            }
-            .forEach { stubSourceRepository.upsertStubSource(it.sourceId, lang = "", name = it.name) }
+        val uninstalled = backupSources
+            .filter { it.name.isNotBlank() && sourceManager.get(it.sourceId) == null }
+        if (uninstalled.isEmpty()) return
+
+        val existingStubIds = stubSourceRepository.getStubSourcesByIds(uninstalled.map { it.sourceId })
+            .mapTo(mutableSetOf()) { it.id }
+        val toInsert = uninstalled
+            .filterNot { it.sourceId in existingStubIds }
+            .distinctBy { it.sourceId }
+            .map { StubSource(id = it.sourceId, lang = "", name = it.name) }
+        stubSourceRepository.upsertStubSources(toInsert)
     }
 
     private fun CoroutineScope.restoreCategories(backupCategories: List<BackupCategory>) = launch {

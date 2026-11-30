@@ -233,12 +233,17 @@ class LibraryUpdateNotifier(
         val notifications = if (securityPreferences.hideNotificationContent.get()) {
             emptyList()
         } else {
+            val nextChaptersByMangaId = getNextChapters.awaitAll(candidates.map { it.first })
             val semaphore = Semaphore(NOTIF_BUILD_CONCURRENCY)
             coroutineScope {
                 candidates.map { (manga, chapters) ->
                     async {
                         semaphore.withPermit {
-                            manga.id to createNewChaptersNotification(manga, chapters)
+                            manga.id to createNewChaptersNotification(
+                                manga = manga,
+                                chapters = chapters,
+                                nextChapter = nextChaptersByMangaId[manga.id]?.firstOrNull(),
+                            )
                         }
                     }
                 }.awaitAll()
@@ -332,9 +337,12 @@ class LibraryUpdateNotifier(
         }
     }
 
-    private suspend fun createNewChaptersNotification(manga: Manga, chapters: Array<Chapter>): Notification {
+    private suspend fun createNewChaptersNotification(
+        manga: Manga,
+        chapters: Array<Chapter>,
+        nextChapter: Chapter?,
+    ): Notification {
         val icon = getMangaIcon(manga)
-        val nextChapter = getNextChapters.await(manga.id).firstOrNull()
         return context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
             addExtras(Bundle(1).apply { putLong(EXTRA_MANGA_ID, manga.id) })
             setContentTitle(manga.title)

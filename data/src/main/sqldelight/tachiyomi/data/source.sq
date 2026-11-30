@@ -13,6 +13,11 @@ SELECT id, name, language
 FROM source
 WHERE id = :id;
 
+findByIds:
+SELECT id, name, language
+FROM source
+WHERE id IN :ids;
+
 upsert:
 INSERT INTO source(id, name, language)
 VALUES (:id, :name, :language)

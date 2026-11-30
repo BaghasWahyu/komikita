@@ -20,12 +20,30 @@ class GetChapter(
         }
     }
 
+    suspend fun awaitAll(ids: Collection<Long>): List<Chapter> {
+        return try {
+            chapterRepository.getChaptersByIds(ids)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyList()
+        }
+    }
+
     suspend fun await(url: String, mangaId: Long): Chapter? {
         return try {
             chapterRepository.getChapterByUrlAndMangaId(url, mangaId)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
+        }
+    }
+
+    suspend fun awaitAll(urls: Collection<String>, mangaId: Long): List<Chapter> {
+        return try {
+            chapterRepository.getChaptersByUrlsAndMangaId(urls, mangaId)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyList()
         }
     }
 }

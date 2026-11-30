@@ -74,17 +74,24 @@ class SetReadStatus(
         }
 
         if (read && downloadPreferences.removeAfterMarkedAsRead.get()) {
-            chaptersToUpdate
+            val grouped = chaptersToUpdate
                 // Chapters here still carry their pre-update read state; downstream
                 // deletion filtering (excluded categories) relies on the new state.
                 .map { it.copy(read = true) }
                 .groupBy { it.mangaId }
-                .forEach { (mangaId, chapters) ->
-                    deleteDownload.awaitAll(
-                        manga = mangasById[mangaId] ?: mangaRepository.getMangaById(mangaId),
-                        chapters = chapters.toTypedArray(),
-                    )
-                }
+            val missingMangaIds = grouped.keys.filterNot { it in mangasById }
+            val resolvedMangasById = if (missingMangaIds.isEmpty()) {
+                mangasById
+            } else {
+                mangasById + mangaRepository.getMangaByIds(missingMangaIds).associateBy { it.id }
+            }
+            grouped.forEach { (mangaId, chapters) ->
+                val manga = resolvedMangasById[mangaId] ?: return@forEach
+                deleteDownload.awaitAll(
+                    manga = manga,
+                    chapters = chapters.toTypedArray(),
+                )
+            }
         }
 
         return Result.Success

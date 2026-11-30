@@ -19,4 +19,13 @@ class GetChaptersByMangaId(
             emptyList()
         }
     }
+
+    suspend fun awaitAll(mangaIds: List<Long>, applyScanlatorFilter: Boolean = false): Map<Long, List<Chapter>> {
+        return try {
+            chapterRepository.getChaptersByMangaIds(mangaIds, applyScanlatorFilter)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyMap()
+        }
+    }
 }

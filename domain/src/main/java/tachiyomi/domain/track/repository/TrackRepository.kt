@@ -7,6 +7,8 @@ interface TrackRepository {
 
     suspend fun getTrackById(id: Long): Track?
 
+    suspend fun getTracksByIds(ids: Collection<Long>): List<Track>
+
     suspend fun getTracksByMangaId(mangaId: Long): List<Track>
 
     suspend fun getTracksByMangaIds(mangaIds: List<Long>): Map<Long, List<Track>>

@@ -21,6 +21,15 @@ class GetTracks(
         }
     }
 
+    suspend fun awaitAll(ids: Collection<Long>): List<Track> {
+        return try {
+            trackRepository.getTracksByIds(ids)
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e)
+            emptyList()
+        }
+    }
+
     suspend fun await(mangaId: Long): List<Track> {
         return try {
             trackRepository.getTracksByMangaId(mangaId)
