@@ -17,9 +17,9 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.ResolvableSource
 import eu.kanade.tachiyomi.source.online.UriType
 import eu.kanade.tachiyomi.util.system.openInBrowser
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toWebViewHeaders
-import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,11 +67,7 @@ class WebViewViewModel(
     }
 
     fun shareWebpage(context: Context, url: String) {
-        try {
-            context.startActivity(url.toUri().toShareIntent(context, type = "text/plain"))
-        } catch (e: Exception) {
-            context.toast(e.message)
-        }
+        context.startActivityOrToast(url.toUri().toShareIntent(context, type = "text/plain"))
     }
 
     fun openInBrowser(context: Context, url: String) {

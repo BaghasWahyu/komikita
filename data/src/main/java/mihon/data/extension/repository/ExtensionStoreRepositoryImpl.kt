@@ -70,6 +70,7 @@ class ExtensionStoreRepositoryImpl(
                 contactDiscord = null,
                 isLegacy = false,
                 extensionListUrl = null,
+                iconUrl = null,
             )
         }
     }
@@ -124,6 +125,7 @@ class ExtensionStoreRepositoryImpl(
             contactDiscord = store.contact.discord,
             isLegacy = store.isLegacy,
             extensionListUrl = store.extensionListUrl,
+            iconUrl = store.iconUrl,
         )
         if (isRefresh && indexUrl != store.indexUrl) {
             database.extension_storeQueries.delete(indexUrl)
@@ -191,6 +193,7 @@ class ExtensionStoreRepositoryImpl(
         contactDiscord: String?,
         isLegacy: Boolean,
         extensionListUrl: String?,
+        iconUrl: String?,
     ): ExtensionStore = ExtensionStore(
         indexUrl = indexUrl,
         name = name,
@@ -202,6 +205,7 @@ class ExtensionStoreRepositoryImpl(
         ),
         isLegacy = isLegacy,
         extensionListUrl = extensionListUrl,
+        iconUrl = iconUrl,
     )
 
     private companion object {

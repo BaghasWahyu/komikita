@@ -27,6 +27,7 @@ class ExtensionStoreRepositoryImplTest {
         contact = ExtensionStore.Contact("https://extensions.example.org", null),
         isLegacy = false,
         extensionListUrl = null,
+        iconUrl = null,
     )
 
     @BeforeEach

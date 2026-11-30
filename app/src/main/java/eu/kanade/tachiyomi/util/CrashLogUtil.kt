@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,7 @@ class CrashLogUtil(
             file.writeText(LogRedactor.redact(diagnostics, hiddenTitles))
 
             val uri = file.getUriCompat(context)
-            withContext(Dispatchers.Main) { context.startActivity(uri.toShareIntent(context, "text/plain")) }
+            withContext(Dispatchers.Main) { context.startActivityOrToast(uri.toShareIntent(context, "text/plain")) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

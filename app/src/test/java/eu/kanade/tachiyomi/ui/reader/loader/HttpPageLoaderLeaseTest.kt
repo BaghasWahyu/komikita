@@ -34,7 +34,7 @@ class HttpPageLoaderLeaseTest {
         val cache = mockk<ChapterCache>(relaxed = true)
         coEvery { cache.acquireImage(any()) } answers { leases[firstArg<String>().substringAfter('-').toInt()] }
         coEvery { cache.isImageInCache(any()) } returns true
-        val loader = HttpPageLoader(chapter, mockk<HttpSource>(), cache, backgroundScope) { false }
+        val loader = HttpPageLoader(chapter, mockk<HttpSource>(), cache, backgroundScope, { false }, { true })
         try {
             loader.loadPage(pages[0])
             pages[0].statusFlow.first { it == Page.State.Ready }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,10 +12,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.result.ActivityResultLauncher
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.model.ThemeMode
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.delegate.ThemingDelegate
@@ -29,6 +32,8 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.clipboard_copy_error
 import tachiyomi.i18n.copied_to_clipboard
+import tachiyomi.i18n.file_picker_error
+import tachiyomi.i18n.no_app_found
 import java.io.File
 
 /**
@@ -63,16 +68,36 @@ fun Context.openInBrowser(url: String, forceDefaultBrowser: Boolean = false) {
 }
 
 fun Context.openInBrowser(uri: Uri, forceDefaultBrowser: Boolean = false) {
-    try {
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            // Force default browser so that verified extensions don't re-open Tachiyomi
-            if (forceDefaultBrowser) {
-                defaultBrowserPackageName()?.let { setPackage(it) }
-            }
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        // Force default browser so that verified extensions don't re-open Tachiyomi
+        if (forceDefaultBrowser) {
+            defaultBrowserPackageName()?.let { setPackage(it) }
         }
-        startActivity(intent)
-    } catch (e: Exception) {
-        toast(e.message)
+    }
+    startActivityOrToast(intent)
+}
+
+fun Context.startActivityOrToast(intent: Intent, message: StringResource = MR.strings.no_app_found) {
+    toastIfNoActivity(message) { startActivity(intent) }
+}
+
+fun <I> ActivityResultLauncher<I>.launchOrToast(
+    context: Context,
+    input: I,
+    message: StringResource = MR.strings.file_picker_error,
+) {
+    context.toastIfNoActivity(message) { launch(input) }
+}
+
+private inline fun Context.toastIfNoActivity(message: StringResource, start: () -> Unit) {
+    try {
+        start()
+    } catch (e: ActivityNotFoundException) {
+        logcat(LogPriority.WARN, e)
+        toast(message)
+    } catch (e: SecurityException) {
+        logcat(LogPriority.WARN, e)
+        toast(message)
     }
 }
 
@@ -184,6 +209,6 @@ val Context.isShizukuInstalled: Boolean
 fun Context.launchRequestPackageInstallsPermission() {
     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
         data = "package:$packageName".toUri()
-        startActivity(this)
+        startActivityOrToast(this)
     }
 }

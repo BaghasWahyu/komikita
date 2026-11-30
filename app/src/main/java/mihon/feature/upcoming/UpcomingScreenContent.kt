@@ -179,7 +179,7 @@ private fun UpcomingScreenSmallImpl(
         }
         items(
             items = items,
-            key = { "upcoming-${it.hashCode()}" },
+            key = { it.key },
             contentType = {
                 when (it) {
                     is UpcomingUIModel.Header -> "header"
@@ -231,7 +231,7 @@ private fun UpcomingScreenLargeImpl(
             FastScrollLazyColumn(state = listState) {
                 items(
                     items = items,
-                    key = { "upcoming-${it.hashCode()}" },
+                    key = { it.key },
                     contentType = {
                         when (it) {
                             is UpcomingUIModel.Header -> "header"

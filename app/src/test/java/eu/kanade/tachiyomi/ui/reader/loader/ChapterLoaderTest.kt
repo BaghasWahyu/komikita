@@ -102,5 +102,15 @@ class ChapterLoaderTest {
     }
 
     private fun TestScope.loader() =
-        ChapterLoader(context, downloadManager, mockk(), mockk(), backgroundScope, { false }, Manga.create(), source)
+        ChapterLoader(
+            context,
+            downloadManager,
+            mockk(),
+            mockk(),
+            backgroundScope,
+            { false },
+            { true },
+            Manga.create(),
+            source,
+        )
 }
