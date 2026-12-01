@@ -1177,4 +1177,14 @@
     <string name="theme_komikita_warm">KomiKita Warm</string>
     <string name="theme_mint_ink">Mint Ink</string>
     <string name="komikita_activity">Activity</string>
+    <string name="komikita_update_report">Update report</string>
+    <string name="komikita_update_report_empty">No update report yet</string>
+    <string name="komikita_update_report_running">Library update is running…</string>
+    <string name="komikita_update_report_cancelled">Update was cancelled</string>
+    <string name="komikita_update_report_failed_run">Update stopped with an error</string>
+    <string name="komikita_update_report_tab_failed">Failed (%1$d)</string>
+    <string name="komikita_update_report_tab_skipped">Skipped (%1$d)</string>
+    <string name="komikita_update_report_tab_updated">Updated (%1$d)</string>
+    <string name="komikita_update_report_no_errors">No errors in the latest update</string>
+    <string name="komikita_update_report_retry_failed">Retry failed</string>
 </resources>

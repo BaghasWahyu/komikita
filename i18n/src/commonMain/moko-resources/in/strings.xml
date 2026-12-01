@@ -1045,4 +1045,14 @@
     <string name="theme_komikita_warm">KomiKita Warm</string>
     <string name="theme_mint_ink">Mint Ink</string>
     <string name="komikita_activity">Aktivitas</string>
+    <string name="komikita_update_report">Laporan pembaruan</string>
+    <string name="komikita_update_report_empty">Belum ada laporan pembaruan</string>
+    <string name="komikita_update_report_running">Pembaruan pustaka sedang berjalan…</string>
+    <string name="komikita_update_report_cancelled">Pembaruan dibatalkan</string>
+    <string name="komikita_update_report_failed_run">Pembaruan berhenti karena kesalahan</string>
+    <string name="komikita_update_report_tab_failed">Gagal (%1$d)</string>
+    <string name="komikita_update_report_tab_skipped">Dilewati (%1$d)</string>
+    <string name="komikita_update_report_tab_updated">Diperbarui (%1$d)</string>
+    <string name="komikita_update_report_no_errors">Tidak ada kesalahan pada pembaruan terakhir</string>
+    <string name="komikita_update_report_retry_failed">Coba lagi yang gagal</string>
 </resources>

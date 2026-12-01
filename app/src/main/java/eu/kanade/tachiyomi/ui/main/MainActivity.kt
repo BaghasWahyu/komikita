@@ -114,6 +114,7 @@ import mihon.core.navigation.DeepLinkRoute
 import mihon.core.navigation.ExtensionStoresRoute
 import mihon.core.navigation.GlobalSearchRoute
 import mihon.core.navigation.HomeRoute
+import mihon.core.navigation.LibraryUpdateReportRoute
 import mihon.core.navigation.LocalAssistContentManager
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaRoute
@@ -537,6 +538,10 @@ class MainActivity : BaseActivity() {
                 TabEvent.Library(idToOpen)
             }
             Constants.SHORTCUT_UPDATES -> TabEvent.Updates
+            Constants.SHORTCUT_UPDATE_REPORT -> {
+                navigator.replaceAll(LibraryUpdateReportRoute)
+                null
+            }
             Constants.SHORTCUT_HISTORY -> TabEvent.History
             Constants.SHORTCUT_SOURCES -> TabEvent.Browse(false)
             Constants.SHORTCUT_EXTENSIONS -> TabEvent.Browse(true)

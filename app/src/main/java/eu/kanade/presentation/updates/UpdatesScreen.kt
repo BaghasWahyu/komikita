@@ -62,6 +62,7 @@ fun UpdateScreen(
     onSelectAll: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
     onCalendarClicked: () -> Unit,
+    onOpenUpdateReport: () -> Unit,
     onUpdateLibrary: suspend () -> Boolean,
     onDownloadChapter: (List<UpdatesItem>, ChapterDownloadAction) -> Unit,
     onMultiBookmarkClicked: (List<UpdatesItem>, bookmark: Boolean) -> Unit,
@@ -134,7 +135,12 @@ fun UpdateScreen(
                                 .padding(contentPadding)
                                 .fillMaxSize(),
                         ) {
-                            UpdatesLastUpdatedHeader(lastUpdated = lastUpdated)
+                            UpdatesLastUpdatedHeader(
+                                lastUpdated = lastUpdated,
+                                hasUpdateReport = state.hasUpdateReport,
+                                failedUpdateCount = state.failedUpdateCount,
+                                onOpenUpdateReport = onOpenUpdateReport,
+                            )
                             EmptyScreen(
                                 stringRes = if (hasActiveFilters) {
                                     MR.strings.error_no_match
@@ -148,7 +154,12 @@ fun UpdateScreen(
                         FastScrollLazyColumn(
                             contentPadding = contentPadding,
                         ) {
-                            updatesLastUpdatedItem(lastUpdated)
+                            updatesLastUpdatedItem(
+                                lastUpdated = lastUpdated,
+                                hasUpdateReport = state.hasUpdateReport,
+                                failedUpdateCount = state.failedUpdateCount,
+                                onOpenUpdateReport = onOpenUpdateReport,
+                            )
 
                             updatesUiItems(
                                 uiModels = state.getUiModel(),

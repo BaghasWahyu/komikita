@@ -48,6 +48,7 @@ import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.list.MigrationListScreen
 import mihon.feature.support.SupportUsScreen
 import mihon.feature.upcoming.UpcomingScreen
+import mihon.feature.updatereport.LibraryUpdateReportScreen
 
 fun EntryProviderScope<NavKey>.appEntries() {
     entry<HomeRoute> {
@@ -93,6 +94,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
 
     entry<UpcomingRoute> {
         UpcomingScreen()
+    }
+    entry<LibraryUpdateReportRoute> {
+        LibraryUpdateReportScreen()
     }
 
     entry<BrowseSourceRoute> { route ->

@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel.Event
 import kotlinx.coroutines.flow.collectLatest
 import mihon.core.navigation.DownloadQueueRoute
+import mihon.core.navigation.LibraryUpdateReportRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaRoute
 import mihon.core.navigation.UpcomingRoute
@@ -57,6 +58,7 @@ fun UpdatesTab(
             context.startActivity(intent)
         },
         onCalendarClicked = { navigator.push(UpcomingRoute) },
+        onOpenUpdateReport = { navigator.push(LibraryUpdateReportRoute) },
         onFilterClicked = viewModel::showFilterDialog,
         hasActiveFilters = state.hasActiveFilters,
         subHeader = subHeader,

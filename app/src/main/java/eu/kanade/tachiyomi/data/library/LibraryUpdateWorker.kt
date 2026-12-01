@@ -25,8 +25,6 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
-import eu.kanade.tachiyomi.util.storage.getUriCompat
-import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -74,7 +72,6 @@ import tachiyomi.domain.source.model.SourceNotInstalledException
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.komikita_update_removed
-import tachiyomi.i18n.library_errors_help
 import tachiyomi.i18n.loader_not_implemented_error
 import tachiyomi.i18n.no_chapters_error
 import tachiyomi.i18n.skipped_reason_completed
@@ -82,7 +79,6 @@ import tachiyomi.i18n.skipped_reason_not_always_update
 import tachiyomi.i18n.skipped_reason_not_caught_up
 import tachiyomi.i18n.skipped_reason_not_in_release_period
 import tachiyomi.i18n.skipped_reason_not_started
-import java.io.File
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -166,17 +162,24 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         return withContext(Dispatchers.IO) {
             val retryReport = inputData.getLong(KEY_RETRY_REPORT, -1L).takeIf { it != -1L }
             val retryIds = if (retryReport != null) {
-                reportStore.get()?.takeIf { it.startedAt == retryReport }?.failedMangaIds
+                val hiddenIds = visibility.hiddenMangaIds()
+                reportStore.get()
+                    ?.takeIf { it.startedAt == retryReport }
+                    ?.withoutHiddenManga(hiddenIds)
+                    ?.failedMangaIds
+                    ?.takeIf { it.isNotEmpty() }
                     ?: return@withContext Result.failure()
             } else {
                 null
             }
             val startedAt = Clock.System.now().toEpochMilliseconds()
             var outcome = LibraryUpdateReport.Outcome.COMPLETED
+            var visibleFailureCount = 0
+            notifier.cancelErrorNotification()
             reportStore.save(LibraryUpdateReport(startedAt = startedAt))
             try {
                 publishProgress(0, 0, categoryId != null)
-                updateChapterList(session, categoryId, retryIds)
+                visibleFailureCount = updateChapterList(session, categoryId, retryIds)
                 Result.success()
             } catch (e: CancellationException) {
                 outcome = LibraryUpdateReport.Outcome.CANCELLED
@@ -198,6 +201,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                         ),
                     )
                     notifier.cancelProgressNotification()
+                    if (visibleFailureCount > 0) {
+                        notifier.showUpdateErrorNotification(visibleFailureCount)
+                    }
                 }
             }
         }
@@ -270,7 +276,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         session: LibraryUpdateSession,
         categoryId: Long?,
         retryIds: List<Long>?,
-    ) {
+    ): Int {
         val newUpdates = Collections.synchronizedList(mutableListOf<Pair<Manga, Array<Chapter>>>())
         val failedUpdates = Collections.synchronizedList(mutableListOf<Pair<Manga, String?>>())
         val hasDownloads = AtomicBoolean(false)
@@ -353,16 +359,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         }
 
         val failuresSnapshot = synchronized(failedUpdates) { failedUpdates.toList() }
-        if (failuresSnapshot.isEmpty()) return
+        if (failuresSnapshot.isEmpty()) return 0
         val hiddenIds = visibility.hiddenMangaIds()
-        val visibleFailures = failuresSnapshot.filterNot { it.first.id in hiddenIds }
-        if (visibleFailures.isNotEmpty()) {
-            val errorFile = writeErrorFile(visibleFailures)
-            notifier.showUpdateErrorNotification(
-                visibleFailures.size,
-                errorFile.getUriCompat(context),
-            )
-        }
+        return failuresSnapshot.count { it.first.id !in hiddenIds }
     }
 
     private fun Manga.reportEntry(status: LibraryUpdateReport.Status, reason: String? = null) =
@@ -410,36 +409,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         )
     }
 
-    /**
-     * Writes basic file of update errors to cache dir.
-     */
-    private suspend fun writeErrorFile(errors: List<Pair<Manga, String?>>): File {
-        try {
-            if (errors.isNotEmpty()) {
-                val file = context.createFileInCacheDir("mihon_update_errors.txt")
-                file.bufferedWriter().use { out ->
-                    out.write(context.stringResource(MR.strings.library_errors_help, ERROR_LOG_HELP_URL) + "\n\n")
-                    // Error file format:
-                    // ! Error
-                    //   # Source
-                    //     - Manga
-                    errors.groupBy({ it.second }, { it.first }).forEach { (error, mangas) ->
-                        out.write("\n! ${error}\n")
-                        mangas.groupBy { it.source }.forEach { (srcId, mangas) ->
-                            val source = sourceManager.getOrStub(srcId)
-                            out.write("  # $source\n")
-                            mangas.forEach { manga ->
-                                out.write("    - ${manga.title}\n")
-                            }
-                        }
-                    }
-                }
-                return file
-            }
-        } catch (_: Exception) {}
-        return File("")
-    }
-
     companion object {
         private const val TAG = "LibraryUpdate"
         private const val WORK_NAME_AUTO = "LibraryUpdate-auto"
@@ -450,8 +419,6 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         private val executionMutex = Mutex()
         private var activeSession: LibraryUpdateSession? = null
         private var scheduledSession: Pair<UUID, LibraryUpdateSession>? = null
-
-        private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
 
         /**
          * Key for category to update.

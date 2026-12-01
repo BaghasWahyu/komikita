@@ -21,6 +21,8 @@ import eu.kanade.presentation.updates.UpdatesUiModel
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.library.LibraryUpdateReport
+import eu.kanade.tachiyomi.data.library.LibraryUpdateReportStore
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.workManager
@@ -54,6 +56,7 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.library.service.LibraryVisibility
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.source.service.SourceManager
@@ -79,6 +82,8 @@ class UpdatesViewModel(
     private val getChapter: GetChapter,
     private val libraryPreferences: LibraryPreferences,
     private val updatesPreferences: UpdatesPreferences,
+    reportStore: LibraryUpdateReportStore,
+    libraryVisibility: LibraryVisibility,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -231,14 +236,31 @@ class UpdatesViewModel(
     }
         .flowOn(Dispatchers.Default)
 
+    private val reportSummary = combine(
+        reportStore.changes(),
+        libraryVisibility.hiddenMangaIdsFlow(),
+    ) { report, hiddenIds ->
+        if (report == null) {
+            false to 0
+        } else {
+            val failed = report.withoutHiddenManga(hiddenIds).entries
+                .count { it.status == LibraryUpdateReport.Status.FAILED }
+            true to failed
+        }
+    }
+        .distinctUntilChanged()
+
     val state: StateFlow<State> = combine(
         renderedItems,
         dialog,
         hasActiveFilters,
-    ) { rendered, dialog, hasActiveFilters ->
+        reportSummary,
+    ) { rendered, dialog, hasActiveFilters, (hasUpdateReport, failedUpdateCount) ->
         State(
             isLoading = rendered == null,
             hasActiveFilters = hasActiveFilters,
+            hasUpdateReport = hasUpdateReport,
+            failedUpdateCount = failedUpdateCount,
             items = rendered?.first.orEmpty(),
             uiModels = rendered?.second.orEmpty(),
             dialog = dialog,
@@ -522,6 +544,8 @@ class UpdatesViewModel(
     data class State(
         val isLoading: Boolean = true,
         val hasActiveFilters: Boolean = false,
+        val hasUpdateReport: Boolean = false,
+        val failedUpdateCount: Int = 0,
         val items: List<UpdatesItem> = listOf(),
         val uiModels: List<UpdatesUiModel> = listOf(),
         val dialog: Dialog? = null,
