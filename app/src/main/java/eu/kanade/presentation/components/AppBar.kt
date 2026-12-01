@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
-import eu.kanade.presentation.theme.glassEdge
 import kotlinx.coroutines.flow.drop
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
@@ -149,11 +148,6 @@ fun AppBar(
         modifier = modifier,
     ) {
         TopAppBar(
-            modifier = if (applyDefaultGlass) {
-                Modifier.glassEdge(colors.outlineVariant, atTop = false)
-            } else {
-                Modifier
-            },
             navigationIcon = {
                 if (isActionMode) {
                     IconButton(onClick = onCancelActionMode) {

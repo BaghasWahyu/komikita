@@ -1,6 +1,5 @@
 package eu.kanade.presentation.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -9,6 +8,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import mihon.presentation.core.util.isTabletUi
+import tachiyomi.presentation.core.theme.glassBorder
 import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
 
 /**
@@ -40,7 +40,7 @@ fun AdaptiveSheet(
             modifier = modifier,
             containerColor = if (useGlassUi) sheetColor.copy(alpha = 0.90f) else sheetColor,
             contentColor = colors.onSurface,
-            border = if (useGlassUi) BorderStroke(1.dp, colors.outlineVariant) else null,
+            border = if (useGlassUi) glassBorder() else null,
         ) {
             content()
         }

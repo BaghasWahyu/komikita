@@ -78,6 +78,7 @@ fun MoreScreen(
             item {
                 LogoHeader(
                     iconPadding = PaddingValues(top = 24.dp, bottom = 12.dp),
+                    showDivider = false,
                 )
             }
             item {
@@ -89,7 +90,7 @@ fun MoreScreen(
                         checked = downloadedOnly,
                         onCheckedChanged = onDownloadedOnlyChange,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     SwitchPreferenceWidget(
                         title = stringResource(MR.strings.pref_incognito_mode),
                         subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
@@ -128,19 +129,19 @@ fun MoreScreen(
                         icon = MaterialSymbols.Rounded.Download,
                         onPreferenceClick = onClickDownloadQueue,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.categories),
                         icon = MaterialSymbols.AutoMirroredRounded.Label,
                         onPreferenceClick = onClickCategories,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.label_stats),
                         icon = MaterialSymbols.Rounded.QueryStats,
                         onPreferenceClick = onClickStats,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.label_data_storage),
                         icon = MaterialSymbols.Rounded.Storage,
@@ -155,19 +156,19 @@ fun MoreScreen(
                         icon = MaterialSymbols.Rounded.Settings,
                         onPreferenceClick = onClickSettings,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.label_support_us),
                         icon = MaterialSymbols.RoundedFilled.VolunteerActivism,
                         onPreferenceClick = onClickSupport,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.pref_category_about),
                         icon = MaterialSymbols.Rounded.Info,
                         onPreferenceClick = onClickAbout,
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    MoreSectionDivider()
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.label_help),
                         icon = MaterialSymbols.AutoMirroredRounded.Help,
@@ -177,6 +178,15 @@ fun MoreScreen(
             }
         }
     }
+}
+
+@Composable
+private fun MoreSectionDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    )
 }
 
 @Composable

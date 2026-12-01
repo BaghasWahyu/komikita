@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
-import eu.kanade.presentation.theme.glassEdge
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.SnackbarHost
@@ -67,20 +66,13 @@ fun TabbedScreen(
             val useGlassUi = LocalGlassUiEnabled.current
             PrimaryTabRow(
                 selectedTabIndex = state.currentPage,
-                modifier = Modifier
-                    .zIndex(1f)
-                    .then(
-                        if (useGlassUi) {
-                            Modifier.glassEdge(MaterialTheme.colorScheme.outlineVariant, atTop = false)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                modifier = Modifier.zIndex(1f),
                 containerColor = if (useGlassUi) {
-                    glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerLow, alpha = 0.84f)
+                    glassSurfaceColor(MaterialTheme.colorScheme.surface)
                 } else {
                     TabRowDefaults.primaryContainerColor
                 },
+                divider = {},
             ) {
                 tabs.forEachIndexed { index, tab ->
                     Tab(

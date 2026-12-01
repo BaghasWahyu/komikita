@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
-import eu.kanade.presentation.theme.glassEdge
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DoneAll
@@ -59,13 +58,9 @@ fun GlobalSearchToolbar(
     val colors = MaterialTheme.colorScheme
     val chipColors = if (useGlassUi) glassFilterChipColors() else FilterChipDefaults.filterChipColors()
     Column(
-        modifier = Modifier
-            .background(
-                if (useGlassUi) colors.surfaceContainerLow.copy(alpha = 0.84f) else colors.surface,
-            )
-            .then(
-                if (useGlassUi) Modifier.glassEdge(colors.outlineVariant, atTop = false) else Modifier,
-            ),
+        modifier = Modifier.background(
+            if (useGlassUi) colors.surface.copy(alpha = 0.84f) else colors.surface,
+        ),
     ) {
         Box {
             SearchToolbar(
@@ -167,7 +162,7 @@ fun GlobalSearchToolbar(
         }
 
         if (!useGlassUi) {
-            HorizontalDivider()
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
         }
     }
 }

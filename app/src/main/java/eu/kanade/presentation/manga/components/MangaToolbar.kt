@@ -17,7 +17,6 @@ import eu.kanade.presentation.components.AppBarTitle
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
-import eu.kanade.presentation.theme.glassEdge
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.FilterList
@@ -64,14 +63,6 @@ fun MangaToolbar(
     val useGlassUi = LocalGlassUiEnabled.current
     val baseAlpha = if (isActionMode) 1f else backgroundAlphaProvider()
     val containerAlpha = if (useGlassUi) baseAlpha * 0.86f else baseAlpha
-    val toolbarModifier = if (useGlassUi) {
-        modifier.glassEdge(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = baseAlpha),
-            atTop = false,
-        )
-    } else {
-        modifier
-    }
     AppBar(
         titleContent = {
             if (isActionMode) {
@@ -80,7 +71,7 @@ fun MangaToolbar(
                 AppBarTitle(title, modifier = Modifier.alpha(titleAlphaProvider()))
             }
         },
-        modifier = toolbarModifier,
+        modifier = modifier,
         backgroundColor = MaterialTheme.colorScheme
             .surfaceColorAtElevation(3.dp)
             .copy(alpha = containerAlpha),

@@ -1,6 +1,5 @@
 package eu.kanade.presentation.library.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +58,7 @@ import tachiyomi.i18n.komikita_your_collection
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GlassCardShape
 import tachiyomi.presentation.core.theme.GlassCoverShape
+import tachiyomi.presentation.core.theme.glassBorder
 
 @Composable
 internal fun LibraryCollectionHeader(
@@ -152,7 +152,7 @@ private fun LibraryViewToggle(
             )
             .then(
                 if (useGlassUi && selected) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    Modifier.border(glassBorder(), shape)
                 } else {
                     Modifier
                 },
@@ -188,7 +188,7 @@ private fun ContinueReadingCard(
             containerColor = if (useGlassUi) colors.surfaceContainerHigh else colors.primaryContainer,
             contentColor = titleColor,
         ),
-        border = if (useGlassUi) BorderStroke(1.dp, colors.outlineVariant) else null,
+        border = if (useGlassUi) glassBorder() else null,
     ) {
         Box {
             if (useGlassUi) {

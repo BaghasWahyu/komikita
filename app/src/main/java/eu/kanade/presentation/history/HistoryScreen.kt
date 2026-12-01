@@ -73,7 +73,7 @@ fun HistoryScreen(
                             ),
                         )
                     },
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = scrollBehavior.takeIf { subHeader == null },
                 )
                 subHeader?.invoke()
             }

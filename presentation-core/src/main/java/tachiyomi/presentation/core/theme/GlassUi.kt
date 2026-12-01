@@ -9,9 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -21,13 +18,6 @@ val GlassCoverShape = RoundedCornerShape(12.dp)
 val GlassCardShape = RoundedCornerShape(20.dp)
 val GlassDockShape = RoundedCornerShape(28.dp)
 
-fun Modifier.glassEdge(color: Color, atTop: Boolean): Modifier = drawWithContent {
-    drawContent()
-    val width = 1.dp.toPx()
-    val edge = if (atTop) width / 2 else size.height - width / 2
-    drawLine(color, Offset(0f, edge), Offset(size.width, edge), strokeWidth = width)
-}
-
 @Composable
 fun glassSurfaceColor(
     baseColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -36,7 +26,7 @@ fun glassSurfaceColor(
 
 @Composable
 fun glassBorder(
-    color: Color = MaterialTheme.colorScheme.outlineVariant,
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
 ): BorderStroke = BorderStroke(1.dp, color)
 
 @Composable
@@ -72,7 +62,7 @@ fun glassFilterChipBorder(
 ): BorderStroke = FilterChipDefaults.filterChipBorder(
     enabled = enabled,
     selected = selected,
-    borderColor = MaterialTheme.colorScheme.outlineVariant,
-    selectedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    selectedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
     selectedBorderWidth = 1.dp,
 )

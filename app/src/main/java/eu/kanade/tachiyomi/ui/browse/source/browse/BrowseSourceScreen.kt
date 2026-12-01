@@ -63,7 +63,6 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.LocalGlassUiEnabled
-import tachiyomi.presentation.core.theme.glassEdge
 import tachiyomi.source.local.LocalSource
 
 @Composable
@@ -128,14 +127,7 @@ fun BrowseSourceScreen(
             Column(
                 modifier = Modifier
                     .background(
-                        if (useGlassUi) colors.surfaceContainerLow.copy(alpha = 0.84f) else colors.surface,
-                    )
-                    .then(
-                        if (useGlassUi) {
-                            Modifier.glassEdge(colors.outlineVariant, atTop = false)
-                        } else {
-                            Modifier
-                        },
+                        if (useGlassUi) colors.surface.copy(alpha = 0.84f) else colors.surface,
                     )
                     .pointerInput(Unit) {},
             ) {

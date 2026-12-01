@@ -4,7 +4,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.FloatingActionButtonElevation
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -33,7 +32,7 @@ fun SmallExtendedFloatingActionButton(
         icon = icon,
         onClick = onClick,
         modifier = if (useGlassUi) {
-            modifier.border(glassBorder(MaterialTheme.colorScheme.outlineVariant), shape)
+            modifier.border(glassBorder(), shape)
         } else {
             modifier
         },

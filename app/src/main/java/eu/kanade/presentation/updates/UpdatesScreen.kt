@@ -91,7 +91,7 @@ fun UpdateScreen(
                     onSelectAll = { onSelectAll(true) },
                     onInvertSelection = { onInvertSelection() },
                     onCancelActionMode = { onSelectAll(false) },
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = scrollBehavior.takeIf { subHeader == null },
                 )
                 if (!state.selectionMode) {
                     subHeader?.invoke()
@@ -177,7 +177,7 @@ private fun UpdatesAppBar(
     onSelectAll: () -> Unit,
     onInvertSelection: () -> Unit,
     onCancelActionMode: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior,
+    scrollBehavior: TopAppBarScrollBehavior?,
     modifier: Modifier = Modifier,
 ) {
     AppBar(

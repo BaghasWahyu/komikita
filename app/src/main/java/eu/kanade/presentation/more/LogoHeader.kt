@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.R
 @Composable
 fun LogoHeader(
     iconPadding: PaddingValues = PaddingValues(),
+    showDivider: Boolean = true,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -32,6 +33,10 @@ fun LogoHeader(
                 .size(64.dp),
         )
 
-        HorizontalDivider()
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            )
+        }
     }
 }
