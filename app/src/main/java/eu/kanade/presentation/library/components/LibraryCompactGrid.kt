@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,10 +28,19 @@ internal fun LibraryCompactGrid(
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    val leadingItemCount = if (!searchQuery.isNullOrEmpty()) 2 else 1
+    LazyGridCoverPrefetch(
+        state = gridState,
+        items = items,
+        leadingItemCount = leadingItemCount,
+    )
+
     LazyLibraryGrid(
         modifier = Modifier.fillMaxSize(),
         columns = columns,
         contentPadding = contentPadding,
+        state = gridState,
     ) {
         item(key = "library_header", span = { GridItemSpan(maxLineSpan) }, contentType = "library_header") {
             Box(Modifier.padding(horizontal = 4.dp)) { header() }
