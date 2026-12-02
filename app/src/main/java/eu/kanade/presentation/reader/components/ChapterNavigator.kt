@@ -15,7 +15,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -23,11 +22,15 @@ import androidx.compose.material3.VerticalSlider
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.reader.readerControlSurfaceColor
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.util.TrailingThrottle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.SkipNext
 import mihon.icons.materialsymbols.rounded.SkipPrevious
@@ -52,6 +56,8 @@ import tachiyomi.i18n.action_next_chapter
 import tachiyomi.i18n.action_previous_chapter
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.roundToInt
+
+private const val PAGE_SCRUB_THROTTLE_MS = 48L
 
 enum class ChapterNavigatorType {
     HORIZONTAL_LTR,
@@ -77,17 +83,35 @@ fun ChapterNavigator(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val latestOnPageIndexChange by rememberUpdatedState(onPageIndexChange)
+
+    val pageThrottle = remember(scope) {
+        TrailingThrottle<Int>(
+            intervalMs = PAGE_SCRUB_THROTTLE_MS,
+            scope = scope,
+            onEmit = { index -> latestOnPageIndexChange(index) },
+        )
+    }
+    DisposableEffect(pageThrottle) {
+        onDispose { pageThrottle.cancel() }
+    }
+
+    var scrubbingPage by remember(totalPages) { mutableStateOf<Int?>(null) }
+    val displayedPage = scrubbingPage ?: currentPage
 
     val state = if (totalPages > 1) {
         key(totalPages) {
             rememberSliderState(
-                value = currentPage.toFloat(),
+                value = displayedPage.toFloat(),
                 steps = totalPages - 2,
                 trackRange = 1f..totalPages.toFloat(),
             )
         }
             .also {
-                it.value = currentPage.toFloat()
+                if (scrubbingPage == null) {
+                    it.value = currentPage.toFloat()
+                }
             }
     } else {
         null
@@ -95,7 +119,7 @@ fun ChapterNavigator(
 
     val interactionSource = remember { MutableInteractionSource() }
     val sliderDragged by interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(currentPage) {
+    LaunchedEffect(displayedPage) {
         if (sliderDragged) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
@@ -110,7 +134,16 @@ fun ChapterNavigator(
         disabledContainerColor = backgroundColor,
     )
 
-    val onPageChange: (Int) -> Unit = { onPageIndexChange(it - 1) }
+    val onPageChange: (Int) -> Unit = { page ->
+        val clamped = page.coerceIn(1, totalPages.coerceAtLeast(1))
+        scrubbingPage = clamped
+        pageThrottle.submit(clamped - 1)
+    }
+    val onScrubFinished: () -> Unit = {
+        pageThrottle.flush()
+        scrubbingPage = null
+        onPageIndexChangeFinished()
+    }
 
     if (type.isHorizontal()) {
         HorizontalChapterNavigator(
@@ -120,10 +153,10 @@ fun ChapterNavigator(
             enabledNext = enabledNext,
             onPreviousChapter = onPreviousChapter,
             enabledPrevious = enabledPrevious,
-            currentPage = currentPage,
+            currentPage = displayedPage,
             totalPages = totalPages,
             onPageChange = onPageChange,
-            onPageChangeFinished = onPageIndexChangeFinished,
+            onPageChangeFinished = onScrubFinished,
             interactionSource = interactionSource,
             mainAxisPadding = mainAxisPadding,
             backgroundColor = backgroundColor,
@@ -137,10 +170,10 @@ fun ChapterNavigator(
             enabledNext = enabledNext,
             onPreviousChapter = onPreviousChapter,
             enabledPrevious = enabledPrevious,
-            currentPage = currentPage,
+            currentPage = displayedPage,
             totalPages = totalPages,
             onPageChange = onPageChange,
-            onPageChangeFinished = onPageIndexChangeFinished,
+            onPageChangeFinished = onScrubFinished,
             interactionSource = interactionSource,
             mainAxisPadding = mainAxisPadding,
             backgroundColor = backgroundColor,

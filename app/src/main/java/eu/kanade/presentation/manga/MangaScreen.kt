@@ -70,6 +70,7 @@ import eu.kanade.presentation.manga.components.filterChapterItems
 import eu.kanade.presentation.theme.CoverDynamicTheme
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.presentation.util.rememberDebouncedQuery
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
@@ -297,9 +298,10 @@ private fun MangaScreenSmallImpl(
         )
     }
 
-    val localFilterActive = chapterQuery.isNotBlank() || quickFilter != ChapterQuickFilter.ALL
-    val visibleItems = remember(listItem, chapterQuery, quickFilter, state.manga.source) {
-        filterChapterItems(listItem, chapterQuery, quickFilter, state.manga.isLocal())
+    val debouncedChapterQuery by rememberDebouncedQuery(chapterQuery)
+    val localFilterActive = debouncedChapterQuery.isNotBlank() || quickFilter != ChapterQuickFilter.ALL
+    val visibleItems = remember(listItem, debouncedChapterQuery, quickFilter, state.manga.source) {
+        filterChapterItems(listItem, debouncedChapterQuery, quickFilter, state.manga.isLocal())
     }
     val visibleChapters = remember(visibleItems) { visibleItems.filterIsInstance<ChapterList.Item>() }
 
@@ -528,7 +530,7 @@ private fun MangaScreenSmallImpl(
                                 onChapterSelected(item, selected, fromLongPress && !localFilterActive)
                             },
                             onChapterSwipe = onChapterSwipe,
-                            highlightQuery = chapterQuery,
+                            highlightQuery = debouncedChapterQuery,
                         )
                     }
                 }
