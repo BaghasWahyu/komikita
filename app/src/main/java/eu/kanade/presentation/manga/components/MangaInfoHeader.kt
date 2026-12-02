@@ -73,7 +73,9 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import eu.kanade.presentation.components.DropdownMenu
+import eu.kanade.presentation.theme.LocalCoverPalette
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
+import eu.kanade.presentation.theme.colorscheme.ColorContrast
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -185,11 +187,31 @@ fun MangaInfoBox(
     Box(modifier = modifier) {
         val background = MaterialTheme.colorScheme.background
         if (useGlassUi) {
+            val onSurface = MaterialTheme.colorScheme.onSurface
+            val coverPalette = LocalCoverPalette.current
+            val targetTopAlpha = remember(coverPalette, background, onSurface) {
+                if (coverPalette != null) {
+                    ColorContrast.adaptiveBackdropAlpha(
+                        coverLuminance = coverPalette.averageLuminance,
+                        tintColor = background,
+                        textColor = onSurface,
+                        minAlpha = 0.62f,
+                        maxAlpha = 0.90f,
+                    )
+                } else {
+                    0.76f
+                }
+            }
+            val topAlpha by animateFloatAsState(
+                targetValue = targetTopAlpha,
+                label = "GlassBackdropAlpha",
+            )
+            val midAlpha = (topAlpha + 0.07f).coerceAtMost(0.95f)
             MangaGlassBackdrop(
                 manga = manga,
                 tint = Brush.verticalGradient(
-                    0f to background.copy(alpha = 0.76f),
-                    0.65f to background.copy(alpha = 0.83f),
+                    0f to background.copy(alpha = topAlpha),
+                    0.65f to background.copy(alpha = midAlpha),
                     1f to background,
                 ),
                 modifier = Modifier.matchParentSize(),
