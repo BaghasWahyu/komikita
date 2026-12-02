@@ -46,6 +46,7 @@ internal fun LibraryCompactGrid(
             MangaCompactGridItem(
                 isSelected = manga.id in selection,
                 title = manga.title.takeIf { showTitle },
+                highlightQuery = searchQuery,
                 coverData = MangaCover(
                     mangaId = manga.id,
                     sourceId = manga.source,

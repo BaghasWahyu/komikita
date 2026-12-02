@@ -51,7 +51,7 @@ import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
 import mihon.feature.library.LibrarySemanticSearch
-import mihon.feature.library.matches
+import mihon.feature.library.rank
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.SubscriberGate
@@ -202,7 +202,11 @@ class LibraryViewModel(
                 query.isNullOrEmpty() -> emit(data.groupAndSort())
                 !search.byMeaning -> {
                     val queryNode = QueryNode.from(query)
-                    emit(data.copy(favorites = data.favorites.filter { queryNode.matches(it) }).groupAndSort())
+                    val ranked = queryNode.rank(data.favorites)
+                    emit(
+                        data.copy(favorites = ranked.items)
+                            .groupAndSort(preserveOrder = ranked.hasRelevanceSpread),
+                    )
                 }
                 search.attempt == 0 -> emit(data.groupAndSort())
                 else -> {
@@ -270,12 +274,16 @@ class LibraryViewModel(
 
     enum class SemanticSearchStatus { Searching, Results, Failed }
 
-    private fun LibraryData.groupAndSort(search: Search? = null, status: SemanticSearchStatus? = null): Library {
+    private fun LibraryData.groupAndSort(
+        search: Search? = null,
+        status: SemanticSearchStatus? = null,
+        preserveOrder: Boolean = status == SemanticSearchStatus.Results,
+    ): Library {
         val groupedItems = filterAndSort.groupAndSort(
             items = favorites,
             categories = categories,
             showSystemCategory = showSystemCategory,
-            preserveOrder = status == SemanticSearchStatus.Results,
+            preserveOrder = preserveOrder,
             trackMap = tracksMap,
             randomSortSeed = libraryPreferences.randomSortSeed.get(),
             trackersProvider = { trackerManager.getAll(loggedInTrackerIds) },

@@ -48,6 +48,7 @@ internal fun LibraryComfortableGrid(
             MangaComfortableGridItem(
                 isSelected = manga.id in selection,
                 title = manga.title,
+                highlightQuery = searchQuery,
                 subtitle = stringResource(
                     MR.strings.komikita_chapter_progress,
                     libraryItem.libraryManga.readCount,

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.components.rememberHighlightedText
 import eu.kanade.tachiyomi.data.download.model.Download
 import me.saket.swipe.SwipeableActionsBox
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -66,6 +67,7 @@ fun MangaChapterListItem(
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    highlightQuery: String? = null,
 ) {
     val start = getSwipeAction(
         action = chapterSwipeStartAction,
@@ -128,8 +130,12 @@ fun MangaChapterListItem(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Text(
+                    val displayTitle = rememberHighlightedText(
                         text = title,
+                        query = highlightQuery,
+                    )
+                    Text(
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -163,8 +169,12 @@ fun MangaChapterListItem(
                             if (scanlator != null) DotSeparatorText()
                         }
                         if (scanlator != null) {
-                            Text(
+                            val displayScanlator = rememberHighlightedText(
                                 text = scanlator,
+                                query = highlightQuery,
+                            )
+                            Text(
+                                text = displayScanlator,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

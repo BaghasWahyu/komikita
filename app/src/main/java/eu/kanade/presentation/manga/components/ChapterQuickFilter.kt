@@ -2,6 +2,7 @@ package eu.kanade.presentation.manga.components
 
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.ui.manga.ChapterList
+import mihon.feature.library.FuzzySearchMatcher
 
 enum class ChapterQuickFilter {
     ALL,
@@ -27,8 +28,8 @@ internal fun filterChapterItems(
         }
         matchesFilter && (
             search.isEmpty() ||
-                item.chapter.name.contains(search, ignoreCase = true) ||
-                item.chapter.scanlator.orEmpty().contains(search, ignoreCase = true) ||
+                FuzzySearchMatcher.match(item.chapter.name, search) != null ||
+                FuzzySearchMatcher.match(item.chapter.scanlator.orEmpty(), search) != null ||
                 formatChapterNumber(item.chapter.chapterNumber).contains(search)
             )
     }

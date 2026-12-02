@@ -16,69 +16,161 @@ import mihon.domain.library.model.search.OrNode
 import mihon.domain.library.model.search.QueryNode
 import tachiyomi.source.local.LocalSource
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.time.Instant
 
-fun QueryNode.matches(item: LibraryItem): Boolean {
+private const val TITLE_WEIGHT = 1.0
+private const val AUTHOR_WEIGHT = 0.78
+private const val ARTIST_WEIGHT = 0.75
+private const val GENRE_WEIGHT = 0.70
+private const val SOURCE_WEIGHT = 0.65
+private const val METADATA_EXACT_SCORE = 0.55
+
+internal data class RankedLibrarySearch(
+    val items: List<LibraryItem>,
+    val hasRelevanceSpread: Boolean,
+)
+
+fun QueryNode.matches(item: LibraryItem): Boolean = score(item) > 0.0
+
+fun QueryNode.score(item: LibraryItem): Double {
     return when (this) {
-        is AndNode -> children.all { it.matches(item) }
-        is OrNode -> children.any { it.matches(item) }
-        is NotNode -> !child.matches(item)
-        is EmptyQueryNode -> true
-        is GeneralQueryNode -> matches(item)
-        is FieldQueryNode -> matches(item)
-        is ComparisonQueryNode -> matches(item)
+        is AndNode -> {
+            if (children.isEmpty()) return 1.0
+            var sum = 0.0
+            for (child in children) {
+                val childScore = child.score(item)
+                if (childScore <= 0.0) return 0.0
+                sum += childScore
+            }
+            sum / children.size
+        }
+        is OrNode -> {
+            var best = 0.0
+            for (child in children) {
+                val childScore = child.score(item)
+                if (childScore > best) best = childScore
+            }
+            best
+        }
+        is NotNode -> if (child.matches(item)) 0.0 else 1.0
+        is EmptyQueryNode -> 1.0
+        is GeneralQueryNode -> scoreGeneral(item)
+        is FieldQueryNode -> scoreField(item)
+        is ComparisonQueryNode -> if (matches(item)) 1.0 else 0.0
     }
 }
 
-private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
+internal fun QueryNode.rank(items: List<LibraryItem>): RankedLibrarySearch {
+    if (items.isEmpty()) return RankedLibrarySearch(emptyList(), hasRelevanceSpread = false)
+
+    val scored = ArrayList<Pair<LibraryItem, Double>>(items.size)
+    var minScore = Double.POSITIVE_INFINITY
+    var maxScore = Double.NEGATIVE_INFINITY
+
+    for (item in items) {
+        val s = score(item)
+        if (s > 0.0) {
+            scored.add(item to s)
+            if (s < minScore) minScore = s
+            if (s > maxScore) maxScore = s
+        }
+    }
+
+    if (scored.isEmpty()) {
+        return RankedLibrarySearch(emptyList(), hasRelevanceSpread = false)
+    }
+
+    val hasSpread = scored.size > 1 && (maxScore - minScore) > 1e-6
+    val result = if (hasSpread) {
+        scored.sortByDescending { it.second }
+        scored.map { it.first }
+    } else {
+        scored.map { it.first }
+    }
+    return RankedLibrarySearch(items = result, hasRelevanceSpread = hasSpread)
+}
+
+private fun GeneralQueryNode.scoreGeneral(item: LibraryItem): Double {
     val manga = item.libraryManga.manga
+    var best = 0.0
 
     // Use when so each added field has to be handled explicitly
-    val match = MangaField.entries.any { field ->
-        if (field.fieldOnly) return@any false
+    for (field in MangaField.entries) {
+        if (field.fieldOnly) continue
 
-        when (field) {
-            MangaField.TITLE -> manga.title.contains(value, ignoreCase = true)
-            MangaField.AUTHOR -> manga.author?.contains(value, ignoreCase = true) ?: false
-            MangaField.ARTIST -> manga.artist?.contains(value, ignoreCase = true) ?: false
-            MangaField.DESCRIPTION -> manga.description?.contains(value, ignoreCase = true) ?: false
-            MangaField.GENRE -> manga.genre?.any { it.contains(value, ignoreCase = true) } ?: false
-            MangaField.SOURCE -> {
-                item.sourceName.contains(value, ignoreCase = true) ||
-                    (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID)
+        val fieldScore = when (field) {
+            MangaField.TITLE -> fuzzyScore(manga.title, value) * TITLE_WEIGHT
+            MangaField.AUTHOR -> manga.author?.let { fuzzyScore(it, value) * AUTHOR_WEIGHT } ?: 0.0
+            MangaField.ARTIST -> manga.artist?.let { fuzzyScore(it, value) * ARTIST_WEIGHT } ?: 0.0
+            MangaField.DESCRIPTION -> {
+                if (manga.description?.contains(value, ignoreCase = true) == true) METADATA_EXACT_SCORE else 0.0
             }
-            MangaField.NOTES -> manga.notes.contains(value, ignoreCase = true)
+            MangaField.GENRE -> {
+                var bestGenre = 0.0
+                manga.genre?.forEach { genre ->
+                    val s = fuzzyScore(genre, value) * GENRE_WEIGHT
+                    if (s > bestGenre) bestGenre = s
+                }
+                bestGenre
+            }
+            MangaField.SOURCE -> {
+                val localScore = if (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID) {
+                    1.0
+                } else {
+                    0.0
+                }
+                max(fuzzyScore(item.sourceName, value), localScore) * SOURCE_WEIGHT
+            }
+            MangaField.NOTES -> {
+                if (manga.notes.contains(value, ignoreCase = true)) METADATA_EXACT_SCORE else 0.0
+            }
 
             // field-only queries; unreachable; added here to make `when` exhaustive
             MangaField.LANGUAGE, MangaField.SOURCE_ID -> error("How did we get here?")
         }
+        if (fieldScore > best) best = fieldScore
     }
-    return if (negated) !match else match
+
+    return if (negated) {
+        if (best > 0.0) 0.0 else 1.0
+    } else {
+        best
+    }
 }
 
-private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
+private fun FieldQueryNode.scoreField(item: LibraryItem): Double {
     val manga = item.libraryManga.manga
 
-    val match = when (field) {
+    val rawScore = when (field) {
         MangaField.GENRE -> {
             if (value.isEmpty()) {
-                manga.genre.isNullOrEmpty()
+                if (manga.genre.isNullOrEmpty()) 1.0 else 0.0
             } else {
-                manga.genre?.any { it.contains(value, ignoreCase = true) } ?: false
+                var best = 0.0
+                manga.genre?.forEach { genre ->
+                    val s = fuzzyScore(genre, value)
+                    if (s > best) best = s
+                }
+                best
             }
         }
 
         MangaField.SOURCE -> {
             if (value.isEmpty()) {
-                item.sourceName.isEmpty()
+                if (item.sourceName.isEmpty()) 1.0 else 0.0
             } else {
-                item.sourceName.contains(value, ignoreCase = true) ||
-                    (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID)
+                val localScore = if (value.equals("local", ignoreCase = true) && manga.source == LocalSource.ID) {
+                    1.0
+                } else {
+                    0.0
+                }
+                max(fuzzyScore(item.sourceName, value), localScore)
             }
         }
 
         MangaField.SOURCE_ID -> {
-            value.toLongOrNull()?.let { it == manga.source } ?: false
+            if (value.toLongOrNull()?.let { it == manga.source } == true) 1.0 else 0.0
         }
 
         else -> {
@@ -95,15 +187,24 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             }
 
             if (value.isEmpty()) {
-                text.isNullOrEmpty()
+                if (text.isNullOrEmpty()) 1.0 else 0.0
+            } else if (field == MangaField.DESCRIPTION || field == MangaField.NOTES || field == MangaField.LANGUAGE) {
+                if (text?.contains(value, ignoreCase = true) == true) 1.0 else 0.0
             } else {
-                text?.contains(value, ignoreCase = true) ?: false
+                text?.let { fuzzyScore(it, value) } ?: 0.0
             }
         }
     }
 
-    return if (negated) !match else match
+    return if (negated) {
+        if (rawScore > 0.0) 0.0 else 1.0
+    } else {
+        rawScore
+    }
 }
+
+private fun fuzzyScore(text: String, query: String): Double =
+    FuzzySearchMatcher.match(text, query)?.score ?: 0.0
 
 private fun ComparisonQueryNode.matches(item: LibraryItem): Boolean {
     val manga = item.libraryManga.manga

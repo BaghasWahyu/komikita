@@ -33,6 +33,13 @@ class ChapterQuickFilterTest {
     }
 
     @Test
+    fun toleratesTyposInChapterNamesWithoutFuzzyMatchingNumbers() {
+        filterChapterItems(chapters, "begining", ChapterQuickFilter.ALL, false) shouldBe listOf(unread)
+        filterChapterItems(chapters, "retrun", ChapterQuickFilter.ALL, false) shouldBe listOf(downloaded)
+        filterChapterItems(chapters, "12.6", ChapterQuickFilter.ALL, false) shouldBe emptyList()
+    }
+
+    @Test
     fun combinesSearchWithQuickFiltersWithoutFalseMissingChapterGaps() {
         filterChapterItems(chapters, "", ChapterQuickFilter.UNREAD, false) shouldBe listOf(unread)
         filterChapterItems(chapters, "return", ChapterQuickFilter.DOWNLOADED, false) shouldBe listOf(downloaded)

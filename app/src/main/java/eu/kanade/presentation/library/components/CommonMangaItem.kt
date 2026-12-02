@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.components.rememberHighlightedText
 import eu.kanade.presentation.manga.components.MangaCover
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
@@ -80,6 +81,7 @@ fun MangaCompactGridItem(
     coverAlpha: Float = 1f,
     coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
+    highlightQuery: String? = null,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
@@ -101,6 +103,7 @@ fun MangaCompactGridItem(
                 if (title != null) {
                     CoverTextOverlay(
                         title = title,
+                        highlightQuery = highlightQuery,
                         onClickContinueReading = onClickContinueReading,
                     )
                 } else if (onClickContinueReading != null) {
@@ -125,6 +128,7 @@ fun MangaCompactGridItem(
 @Composable
 private fun BoxScope.CoverTextOverlay(
     title: String,
+    highlightQuery: String? = null,
     onClickContinueReading: (() -> Unit)? = null,
 ) {
     Box(
@@ -149,6 +153,8 @@ private fun BoxScope.CoverTextOverlay(
                 .weight(1f)
                 .padding(6.dp),
             title = title,
+            highlightQuery = highlightQuery,
+            onDarkOverlay = true,
             style = MaterialTheme.typography.titleSmall.copy(
                 color = Color.White,
                 shadow = Shadow(
@@ -185,6 +191,7 @@ fun MangaComfortableGridItem(
     coverBadgeEnd: (@Composable RowScope.() -> Unit)? = null,
     onClickContinueReading: (() -> Unit)? = null,
     subtitle: String? = null,
+    highlightQuery: String? = null,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
@@ -222,6 +229,7 @@ fun MangaComfortableGridItem(
             GridItemTitle(
                 modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 2.dp),
                 title = title,
+                highlightQuery = highlightQuery,
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = titleMaxLines,
@@ -286,10 +294,18 @@ private fun GridItemTitle(
     minLines: Int,
     modifier: Modifier = Modifier,
     maxLines: Int = 2,
+    highlightQuery: String? = null,
+    onDarkOverlay: Boolean = false,
 ) {
+    val displayTitle = rememberHighlightedText(
+        text = title,
+        query = highlightQuery,
+        parseLibraryQuery = true,
+        onDarkOverlay = onDarkOverlay,
+    )
     Text(
         modifier = modifier,
-        text = title,
+        text = displayTitle,
         fontSize = 12.sp,
         lineHeight = 18.sp,
         minLines = minLines,
@@ -354,6 +370,7 @@ fun MangaListItem(
     onClickContinueReading: (() -> Unit)? = null,
     subtitle: String? = null,
     progress: Float? = null,
+    highlightQuery: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -382,8 +399,13 @@ fun MangaListItem(
                 .padding(start = 16.dp, end = 8.dp)
                 .weight(1f),
         ) {
-            Text(
+            val displayTitle = rememberHighlightedText(
                 text = title,
+                query = highlightQuery,
+                parseLibraryQuery = true,
+            )
+            Text(
+                text = displayTitle,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,

@@ -528,6 +528,7 @@ private fun MangaScreenSmallImpl(
                                 onChapterSelected(item, selected, fromLongPress && !localFilterActive)
                             },
                             onChapterSwipe = onChapterSwipe,
+                            highlightQuery = chapterQuery,
                         )
                     }
                 }
@@ -817,6 +818,7 @@ private fun LazyListScope.sharedChapterItems(
     downloadProgressProvider: (chapterId: Long) -> Int,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    highlightQuery: String? = null,
 ) {
     items(
         items = chapters,
@@ -882,6 +884,7 @@ private fun LazyListScope.sharedChapterItems(
                     onChapterSwipe = {
                         onChapterSwipe(item, it)
                     },
+                    highlightQuery = highlightQuery,
                 )
             }
         }
