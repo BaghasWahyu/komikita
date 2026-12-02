@@ -14,6 +14,9 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import eu.kanade.tachiyomi.ui.reader.viewer.ContentBounds
+import eu.kanade.tachiyomi.ui.reader.viewer.PageImageAnalyzer
+import eu.kanade.tachiyomi.ui.reader.viewer.RgbaByteBufferReader
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okio.BufferedSource
@@ -130,15 +133,44 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
             val config = if (isHdr) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
             val bytesPerPixel = if (isHdr) 8 else 4
             val rowBytes = frame.width * bytesPerPixel
-            val scale = stripWidth.toFloat() / frame.width
+
+            val pixelReader = if (!isHdr) RgbaByteBufferReader(frame.image, frame.width) else null
+            val bounds = if (options.cropBorders && pixelReader != null) {
+                PageImageAnalyzer.detectContentBounds(frame.width, frame.height, pixelReader)
+            } else {
+                ContentBounds(0, 0, frame.width, frame.height)
+            }
+            val effectiveStripWidth = min(stripWidth, bounds.width).coerceAtLeast(1)
+            val scale = effectiveStripWidth.toFloat() / bounds.width
 
             // Strips of about the same size in bytes, so each takes about as long to upload
-            val stripRows = (STRIP_BYTES / (stripWidth * bytesPerPixel)).coerceAtLeast(1)
-            val bandRows = (stripRows / scale).toInt().coerceIn(1, frame.height)
-            val matrix = Matrix().apply { setScale(scale, scale) }
+            val stripRows = (STRIP_BYTES / (effectiveStripWidth * bytesPerPixel)).coerceAtLeast(1)
+            val bandRows = (stripRows / scale).toInt().coerceIn(1, bounds.height)
+            val stripRanges = if (pixelReader != null) {
+                PageImageAnalyzer.planStripSplits(
+                    startY = bounds.top,
+                    endY = bounds.bottom,
+                    maxBandRows = bandRows,
+                    contentLeft = bounds.left,
+                    contentRight = bounds.right,
+                    reader = pixelReader,
+                )
+            } else {
+                (bounds.top..<bounds.bottom step bandRows).map { top ->
+                    top until min(top + bandRows, bounds.bottom)
+                }
+            }
+
+            val needsCropOrScale = bounds.left > 0 || bounds.width < frame.width || effectiveStripWidth < bounds.width
+            val matrix = if (effectiveStripWidth < bounds.width) {
+                Matrix().apply { setScale(scale, scale) }
+            } else {
+                null
+            }
             val band = createBitmap(frame.width, bandRows, config)
-            val strips = (0..<frame.height step bandRows).map { top ->
-                val rows = min(bandRows, frame.height - top)
+            val strips = stripRanges.map { range ->
+                val top = range.first
+                val rows = range.last - range.first + 1
                 if (rows != band.height) band.reconfigure(frame.width, rows, config)
                 band.copyPixelsFromBuffer(
                     frame.image.duplicate().apply {
@@ -146,8 +178,8 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                         limit((top + rows) * rowBytes)
                     },
                 )
-                val strip = if (stripWidth < frame.width) {
-                    Bitmap.createBitmap(band, 0, 0, frame.width, rows, matrix, true)
+                val strip = if (needsCropOrScale) {
+                    Bitmap.createBitmap(band, bounds.left, 0, bounds.width, rows, matrix, matrix != null)
                 } else {
                     band
                 }
@@ -155,7 +187,7 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                 strip.copy(config, false).also { if (strip !== band) strip.recycle() }
             }
             band.recycle()
-            DecodeResult(image = StripsImage(strips), isSampled = stripWidth < pageWidth)
+            DecodeResult(image = StripsImage(strips), isSampled = effectiveStripWidth < pageWidth)
         }
     }
 
