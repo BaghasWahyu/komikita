@@ -140,6 +140,7 @@ open class WebGpuViewer(
     private var destroyed = false
 
     private val pageCache = LinkedHashMap<PageKey, ViewerPage>()
+    private val pageCacheByteLimit = (Runtime.getRuntime().maxMemory() / 4).coerceIn(24L shl 20, 128L shl 20)
 
     // Min-heap ordered by on-screen visibility, priority flag, and distance to currentPage.
     private val decodeQueue = PageDecodeQueue<ViewerReaderPage>()
@@ -473,15 +474,38 @@ open class WebGpuViewer(
 
         val toRemove = candidates.firstOrNull() ?: farthest ?: return false
 
-        pageCache.remove(pageKey(toRemove))
-        if (toRemove is ViewerReaderPage) {
-            decodeQueue.remove(toRemove)
-        }
-        toRemove.state = PageState.IDLE
-        // Through the pin: a decode that swapped this page's image leaves its spread unguarded.
-        (toRemove as? ViewerReaderPage)?.spreadPage?.let(::cleanupImage)
-        cleanupImage(toRemove.imagePage)
+        evictPage(toRemove)
         return true
+    }
+
+    private fun evictPage(page: ViewerPage) {
+        pageCache.remove(pageKey(page))
+        if (page is ViewerReaderPage) {
+            decodeQueue.remove(page)
+            // A swap may have removed this spread's protection.
+            page.spreadPage?.let(::cleanupImage)
+        }
+        page.state = PageState.IDLE
+        cleanupImage(page.imagePage)
+    }
+
+    private fun trimDecodedPages() {
+        var bytes = pageCache.values.sumOf { (it as? ViewerReaderPage)?.decodedBytes ?: 0L }
+        if (bytes <= pageCacheByteLimit) return
+
+        for (page in pageCache.values.filterIsInstance<ViewerReaderPage>().sortedBy { it.lastAccessNanos }) {
+            val current = currentPage
+            val spread = (current as? ViewerReaderPage)?.spreadPage
+            val image = page.imagePage
+            if (page.decodedBytes == 0L || page === current || isPinned(page) ||
+                image.isOnScreen || spread?.left === image || spread?.right === image
+            ) {
+                continue
+            }
+            bytes -= page.decodedBytes
+            evictPage(page)
+            if (bytes <= pageCacheByteLimit) break
+        }
     }
 
     /**
@@ -610,6 +634,11 @@ open class WebGpuViewer(
             get() = taggedSpreadPosition == SpreadPosition.SINGLE || (aspectRatio ?: 0f) > wideAspect
 
         override var imagePage: ImagePage = ProgressPage(this@WebGpuViewer)
+
+        internal var decodedBytes = 0L
+
+        @Volatile
+        internal var lastAccessNanos = Long.MIN_VALUE
 
         /** So a download streams once; weak, as it holds the whole download. Under [lock]. */
         internal var streamedFrom: WeakReference<DownloadStream>? = null
@@ -775,6 +804,8 @@ open class WebGpuViewer(
         if (page !is ViewerReaderPage) {
             return page.imagePage
         }
+        val accessTime = System.nanoTime()
+        page.lastAccessNanos = accessTime
 
         if (!isDualPageMode()) {
             return page.imagePage
@@ -792,7 +823,7 @@ open class WebGpuViewer(
 
         // Null for a partner reaching here directly, which means no anchor before it - a lone
         // RIGHT at a chapter boundary - so it draws alone on its own side.
-        val partnerImagePage = spreadPartner(page)?.imagePage
+        val partnerImagePage = spreadPartner(page)?.also { it.lastAccessNanos = accessTime }?.imagePage
 
         // LEFT/RIGHT map directly to the spread's left/right slot - independent of reading
         // direction, which only decides which side is the anchor for pairing purposes above.
@@ -1347,6 +1378,7 @@ open class WebGpuViewer(
                     if (pageInCache(page) && page.imagePage === preview && status is Page.State.Error) {
                         page.preview = null
                         page.imagePage = ErrorPage(this@WebGpuViewer, page, status.error)
+                        page.decodedBytes = 0
                         cleanupImage(preview)
                         viewerState.invalidate()
                     }
@@ -1458,9 +1490,11 @@ open class WebGpuViewer(
                         if (!ok) return@also
                         page.preview = single
                         page.imagePage = single
+                        page.decodedBytes = f.width.toLong() * f.height * 4
                         cleanupImage(old)
                         if (old.isOnScreen) single.fadeIn()
                         if (!isDualPageMode() && !applyWideZoomIfNeeded(single)) applyFitModeAnchor(single)
+                        trimDecodedPages()
                         viewerState.invalidate()
                     }
                 }
@@ -1552,6 +1586,10 @@ open class WebGpuViewer(
                 orphan = it
             }
             val firstDuration = firstFrame.duration
+            val bytesPerPixel = if (dec.isHdr || gainmap != null) 8 else 4
+            val baseBytes = firstFrame.width.toLong() * firstFrame.height * bytesPerPixel
+            val mipBytes = if (mipMaps) baseBytes / 3 else 0
+            val gainmapBytes = gainmap?.let { it.width.toLong() * it.height * 4 } ?: 0
             firstFrame.close()
 
             synchronized(lock) {
@@ -1595,6 +1633,7 @@ open class WebGpuViewer(
                 }
                 if (pageInCache(page)) page.state = PageState.IDLE
                 target?.also { installedPage ->
+                    page.decodedBytes = baseBytes + mipBytes + gainmapBytes
                     if (animated) {
                         // The page takes the decoder, which loops, and the second frame decoded
                         // to tell it's animated, which goes first: the rest decode as they're due.
@@ -1625,6 +1664,7 @@ open class WebGpuViewer(
                         }
                     }
                     noteIfLone(page)
+                    trimDecodedPages()
                     viewerState.invalidate()
                 }
             }
@@ -1825,7 +1865,10 @@ open class WebGpuViewer(
     protected fun preloadPages(page: ViewerPage) {
         // page may be a stale copy - resolve the live cache entry.
         val key = pageKey(page)
-        val cachedPage = synchronized(lock) { findInCache(key) } ?: return
+        val cachedPage = synchronized(lock) {
+            trimDecodedPages()
+            findInCache(key)
+        } ?: return
 
         // prev, then next, then current+partner - the last prioritized call ends up highest.
         val prevPages = mutableListOf<ViewerPage>()

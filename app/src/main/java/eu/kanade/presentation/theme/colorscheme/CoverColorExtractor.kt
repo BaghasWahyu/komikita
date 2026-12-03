@@ -316,23 +316,34 @@ internal object CoverColorExtractor {
 }
 
 /**
- * Bounded thread-safe LRU cache for [CoverPalette] results keyed by cover identity.
+ * Bounded LFU cache for [CoverPalette] results, breaking ties by recency.
  */
 internal class CoverPaletteCache(
     private val maxEntries: Int = DEFAULT_CAPACITY,
 ) {
-    private val cache = object : LinkedHashMap<String, CoverPalette>(maxEntries, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverPalette>?): Boolean {
-            return size > maxEntries
-        }
+    private class Entry(var palette: CoverPalette, var hits: Long = 1)
+
+    private val cache = LinkedHashMap<String, Entry>(maxEntries, 0.75f, true)
+
+    @Synchronized
+    fun get(key: String): CoverPalette? = cache[key]?.let {
+        it.hits++
+        it.palette
     }
 
     @Synchronized
-    fun get(key: String): CoverPalette? = cache[key]
-
-    @Synchronized
     fun put(key: String, palette: CoverPalette) {
-        cache[key] = palette
+        if (maxEntries == 0) return
+        val existing = cache[key]
+        if (existing != null) {
+            existing.palette = palette
+            return
+        }
+        if (cache.size == maxEntries) {
+            val oldestLeastUsed = cache.entries.minBy { it.value.hits }
+            cache.remove(oldestLeastUsed.key)
+        }
+        cache[key] = Entry(palette)
     }
 
     @Synchronized

@@ -104,7 +104,7 @@ class CoverColorExtractorTest {
     }
 
     @Test
-    fun coverPaletteCacheEvictsLeastRecentlyUsedEntry() {
+    fun coverPaletteCacheEvictsLeastFrequentlyUsedEntry() {
         val cache = CoverPaletteCache(maxEntries = 2)
         val p1 = CoverPalette(Color.Red, true, 0.2, 0.2)
         val p2 = CoverPalette(Color.Green, true, 0.5, 0.5)
@@ -112,12 +112,28 @@ class CoverColorExtractorTest {
 
         cache.put("a", p1)
         cache.put("b", p2)
-        cache.get("a") shouldBe p1 // refresh "a" so "b" becomes LRU
+        repeat(2) { cache.get("a") shouldBe p1 }
+        cache.get("b") shouldBe p2
         cache.put("c", p3)
 
         cache.get("a") shouldBe p1
         cache.get("b").shouldBeNull()
         cache.get("c") shouldBe p3
         cache.size() shouldBe 2
+    }
+
+    @Test
+    fun coverPaletteCacheBreaksFrequencyTiesByRecency() {
+        val cache = CoverPaletteCache(maxEntries = 2)
+        val palette = CoverPalette(Color.Red, true, 0.2, 0.2)
+
+        cache.put("a", palette)
+        cache.put("b", palette)
+        cache.get("b") shouldBe palette
+        cache.get("a") shouldBe palette
+        cache.put("c", palette)
+
+        cache.get("a") shouldBe palette
+        cache.get("b").shouldBeNull()
     }
 }
