@@ -4,6 +4,9 @@
             android:name="app.komikita.benchmark.DownloadIndexBenchmarkActivity"
             android:exported="true" />
         <activity
+            android:name="app.komikita.benchmark.ImageMemoryBenchmarkActivity"
+            android:exported="true" />
+        <activity
             android:name="app.komikita.benchmark.NativeBenchmarkActivity"
             android:exported="true" />
         <activity

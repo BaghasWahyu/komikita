@@ -43,6 +43,15 @@ val Options.webtoonStrips: Boolean
 
 private val webtoonStripsKey = Extras.Key(default = false)
 
+internal fun ImageRequest.Builder.webtoonTiles(enable: Boolean) = apply {
+    extras[webtoonTilesKey] = enable
+}
+
+internal val Options.webtoonTiles: Boolean
+    get() = getExtra(webtoonTilesKey)
+
+private val webtoonTilesKey = Extras.Key(default = true)
+
 fun ImageRequest.Builder.newDecoder(enable: Boolean) = apply {
     extras[newDecoderKey] = enable
 }

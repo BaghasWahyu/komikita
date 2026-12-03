@@ -40,6 +40,7 @@ import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.webtoonStrips
+import eu.kanade.tachiyomi.data.coil.webtoonTiles
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonStripImageView
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
 import eu.kanade.tachiyomi.util.view.isVisibleOnScreen
@@ -348,11 +349,22 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private fun setStripImage(data: BufferedSource, config: Config) {
         val view = pageView as? WebtoonStripImageView ?: return
-        view.onReload = { requestStrips(view, data, config, isReload = true) }
-        requestStrips(view, data, config, isReload = false)
+        var allowTiles = true
+        view.onReload = { requestStrips(view, data, config, isReload = true, allowTiles = allowTiles) }
+        view.onTileError = {
+            allowTiles = false
+            requestStrips(view, data, config, isReload = true, allowTiles = false)
+        }
+        requestStrips(view, data, config, isReload = false, allowTiles = true)
     }
 
-    private fun requestStrips(view: WebtoonStripImageView, data: BufferedSource, config: Config, isReload: Boolean) {
+    private fun requestStrips(
+        view: WebtoonStripImageView,
+        data: BufferedSource,
+        config: Config,
+        isReload: Boolean,
+        allowTiles: Boolean,
+    ) {
         // A recycled view is reused for another page, where a request still running for the old one must not land
         stripRequest?.dispose()
         stripRequest = ImageRequest.Builder(context)
@@ -362,7 +374,10 @@ open class ReaderPageImageView @JvmOverloads constructor(
             .diskCachePolicy(CachePolicy.DISABLED)
             .target(
                 onSuccess = { result ->
-                    view.setImage(result as ImageDecoder.StripsImage)
+                    when (result) {
+                        is ImageDecoder.StripsImage -> view.setImage(result)
+                        is ImageDecoder.RegionImage -> view.setImage(result)
+                    }
                     if (!isReload) {
                         view.isVisible = true
                         onImageLoaded()
@@ -378,6 +393,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             .precision(Precision.INEXACT)
             .cropBorders(config.cropBorders)
             .webtoonStrips(true)
+            .webtoonTiles(allowTiles)
             .crossfade(false)
             .build()
             .let(context.imageLoader::enqueue)

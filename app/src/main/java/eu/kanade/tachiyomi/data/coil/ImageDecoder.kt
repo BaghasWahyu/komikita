@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.coil
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.Rect
 import androidx.core.graphics.createBitmap
 import ca.mpreg.imagedecoder.ImageDecoder
 import coil3.Canvas
@@ -14,6 +15,7 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.request.allowRgb565
 import eu.kanade.tachiyomi.ui.reader.viewer.ContentBounds
 import eu.kanade.tachiyomi.ui.reader.viewer.PageImageAnalyzer
 import eu.kanade.tachiyomi.ui.reader.viewer.RgbaByteBufferReader
@@ -63,6 +65,25 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
         override fun draw(canvas: Canvas) {}
     }
 
+    internal class RegionImage(
+        private val decoder: ImageDecoder,
+        private val rgb565: Boolean,
+    ) : Image, AutoCloseable {
+        override val width = decoder.width
+        override val height = decoder.height
+        override val size = 0L
+        override val shareable = false
+        override fun draw(canvas: Canvas) {}
+
+        fun decode(top: Int, bottom: Int, sampleSize: Int): Bitmap {
+            val bitmap = decoder.decodeToBitmap(Rect(0, top, width, bottom), sampleSize)
+            if (!rgb565) return bitmap
+            return bitmap.copy(Bitmap.Config.RGB_565, false)?.also { bitmap.recycle() } ?: bitmap
+        }
+
+        override fun close() = decoder.close()
+    }
+
     override suspend fun decode(): DecodeResult {
         if (options.webtoonStrips) return decodeStrips()
 
@@ -97,41 +118,48 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
         }
     }
 
-    /**
-     * Copies bands of rows straight from the native frame into strips, so the page never exists as
-     * one Java bitmap on top of the frame. The frame is decoded once, at the largest whole fraction
-     * still at least the strip width: per-strip regions would re-decode the rows above each.
-     *
-     * Strips keep the resolution a power-of-two sample size leaves, like the other paths, so zooming
-     * in still shows the page's detail, unless that would make the page take more than
-     * [MAX_PAGE_BYTES]. They are never narrower than the view, so the page stays sharp unzoomed.
-     */
     private suspend fun decodeStrips(): DecodeResult = stripDecodes.withPermit {
-        val (frame, isHdr, widths) = resources.source().use {
-            ImageDecoder.open(it.inputStream()).use { dec ->
-                val bytesPerPixel = if (dec.isHdr) 8 else 4
-                val viewWidth = options.size.widthPx(options.scale) { dec.width }
-                val sampleSize = DecodeUtils.calculateInSampleSize(
-                    srcWidth = dec.width,
-                    srcHeight = dec.height,
-                    dstWidth = viewWidth,
-                    dstHeight = options.size.heightPx(options.scale) { dec.height },
-                    scale = options.scale,
-                )
-                val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * dec.width / dec.height).toInt()
-                val stripWidth = maxOf(viewWidth, min(dec.width / sampleSize, budgetWidth))
-                    // Older GPUs can't draw a texture wider than this
-                    .coerceAtMost(MAX_STRIP_WIDTH)
-                    .coerceIn(1, dec.width)
-                // ceil(width / decodeSample) >= stripWidth: strips only scale down
-                val decodeSample = (dec.width / stripWidth).coerceAtLeast(1)
-                Triple(dec.decode(null, decodeSample), dec.isHdr, stripWidth to dec.width)
+        val decoder = resources.source().use { ImageDecoder.open(it.inputStream()) }
+        var ownsDecoder = true
+        try {
+            val sdr = decoder.hdrKind == ImageDecoder.HdrKind.NONE
+            val rgb565 = options.allowRgb565 && sdr && decoder.format == ImageDecoder.Format.JPEG
+            val viewWidth = options.size.widthPx(options.scale) { decoder.width }
+            val displayedWidth = min(decoder.width, viewWidth)
+            val estimatedBytes = displayedWidth.toDouble() * displayedWidth * decoder.height / decoder.width * 4
+            val canTile = decoder.format == ImageDecoder.Format.JPEG || decoder.format == ImageDecoder.Format.WEBP
+            if (options.webtoonTiles && !options.cropBorders && sdr && canTile && !decoder.isAnimated &&
+                decoder.height.toLong() >= 2L * decoder.width && estimatedBytes > TILED_PAGE_BYTES
+            ) {
+                val result = DecodeResult(RegionImage(decoder, rgb565), isSampled = displayedWidth < decoder.width)
+                ownsDecoder = false
+                result
+            } else {
+                decodeWholeStrips(decoder, viewWidth, rgb565)
             }
+        } finally {
+            if (ownsDecoder) decoder.close()
         }
-        val (stripWidth, pageWidth) = widths
-        frame.use {
+    }
+
+    private fun decodeWholeStrips(decoder: ImageDecoder, viewWidth: Int, rgb565: Boolean): DecodeResult {
+        val isHdr = decoder.isHdr
+        val bytesPerPixel = if (isHdr) 8 else 4
+        val sampleSize = DecodeUtils.calculateInSampleSize(
+            srcWidth = decoder.width,
+            srcHeight = decoder.height,
+            dstWidth = viewWidth,
+            dstHeight = options.size.heightPx(options.scale) { decoder.height },
+            scale = options.scale,
+        )
+        val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * decoder.width / decoder.height).toInt()
+        val stripWidth = maxOf(viewWidth, min(decoder.width / sampleSize, budgetWidth))
+            .coerceAtMost(MAX_STRIP_WIDTH)
+            .coerceIn(1, decoder.width)
+        val decodeSample = (decoder.width / stripWidth).coerceAtLeast(1)
+        return decoder.decode(null, decodeSample).use { frame ->
             val config = if (isHdr) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
-            val bytesPerPixel = if (isHdr) 8 else 4
+            val stripConfig = if (rgb565) Bitmap.Config.RGB_565 else config
             val rowBytes = frame.width * bytesPerPixel
 
             val pixelReader = if (!isHdr) RgbaByteBufferReader(frame.image, frame.width) else null
@@ -184,10 +212,10 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                     band
                 }
                 // createBitmap returns a mutable bitmap despite its docs, and copy is the only way to an immutable one
-                strip.copy(config, false).also { if (strip !== band) strip.recycle() }
+                strip.copy(stripConfig, false).also { if (strip !== band) strip.recycle() }
             }
             band.recycle()
-            DecodeResult(image = StripsImage(strips), isSampled = effectiveStripWidth < pageWidth)
+            DecodeResult(image = StripsImage(strips), isSampled = effectiveStripWidth < decoder.width)
         }
     }
 
@@ -222,6 +250,7 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
 }
 
 private const val STRIP_BYTES = 4 * 1024 * 1024
+private const val TILED_PAGE_BYTES = 16L * 1024 * 1024
 
 private const val MAX_PAGE_BYTES = 128 * 1024 * 1024
 
