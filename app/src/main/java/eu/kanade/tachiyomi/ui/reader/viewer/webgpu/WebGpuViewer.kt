@@ -68,7 +68,7 @@ import mihon.app.di.appGraph
 import tachiyomi.core.common.util.system.logcat
 import java.io.FilterInputStream
 import java.lang.ref.WeakReference
-import java.util.TreeSet
+import java.util.BitSet
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -157,7 +157,7 @@ open class WebGpuViewer(
      * Indices of the pages that take a spread to themselves, by chapter - see [spreadStartIndex].
      * Outlives [pageCache]: every page after one of these depends on it, long since evicted.
      */
-    private val loneIndices = HashMap<Long?, TreeSet<Int>>()
+    private val loneIndices = HashMap<Long?, BitSet>()
 
     /** Chapters [preloadChapterThenRetry] is already waiting on, by id. */
     private val chapterPreloadsInFlight = HashSet<Long?>()
@@ -744,14 +744,20 @@ open class WebGpuViewer(
      * that page broke. Defaults to 1 - page 0 is the cover, and pairs with nothing.
      */
     private fun spreadStartIndex(chapterId: Long?, index: Int): Int {
-        val lone = synchronized(lock) { loneIndices[chapterId]?.lower(index) } ?: return 1
-        return lone + 1
+        if (index <= 0) return 1
+        val lone = synchronized(lock) { loneIndices[chapterId]?.previousSetBit(index - 1) } ?: -1
+        return if (lone >= 0) lone + 1 else 1
     }
 
     /** Registers whether [page] stands alone, for [spreadStartIndex]. Must hold [lock]. */
     private fun noteIfLone(page: ViewerReaderPage) {
-        val indices = loneIndices.getOrPut(page.page.chapter.chapter.id) { TreeSet() }
-        if (page.standsAlone) indices.add(page.page.index) else indices.remove(page.page.index)
+        val chapterId = page.page.chapter.chapter.id
+        val index = page.page.index
+        if (page.standsAlone) {
+            loneIndices.getOrPut(chapterId) { BitSet() }.set(index)
+        } else {
+            loneIndices[chapterId]?.clear(index)
+        }
     }
 
     /**

@@ -36,11 +36,12 @@ import kotlin.time.Duration.Companion.hours
 @SingleIn(AppScope::class)
 class ChapterCache(
     private val context: Context,
-    private val json: Json,
+    json: Json,
     @AppCoroutineScope scope: CoroutineScope,
 ) {
 
     private val root = File(context.cacheDir, "chapter_cache")
+    private val pageListCodec = ChapterPageListCodec(json)
 
     // Out of the cache directory, so the system clearing that leaves the indexes
     private val indexes = File(context.noBackupFilesDir, "chapter_cache")
@@ -71,9 +72,10 @@ class ChapterCache(
     suspend fun readableSize(): String = Formatter.formatFileSize(context, pageLists.totalSize() + images.totalSize())
 
     suspend fun getPageList(chapter: Chapter): List<Page>? {
-        val input = pageLists.open(chapter.key) ?: return null
         return try {
-            json.decodeFromString(withContext(Dispatchers.IO) { input.bufferedReader().use { it.readText() } })
+            withContext(Dispatchers.IO) {
+                pageLists.open(chapter.key)?.let(pageListCodec::read)
+            }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             logcat(LogPriority.WARN, e) { "Failed to read page list from cache" }
@@ -84,8 +86,7 @@ class ChapterCache(
 
     suspend fun putPageList(chapter: Chapter, pages: List<Page>) {
         try {
-            val value = json.encodeToString(pages).toByteArray()
-            pageLists.put(chapter.key) { it.write(value) }
+            pageLists.put(chapter.key) { pageListCodec.write(it, pages) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             logcat(LogPriority.WARN, e) { "Failed to put page list to cache" }
