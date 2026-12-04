@@ -8,6 +8,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updateMargins
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import eu.kanade.tachiyomi.data.coil.ReaderImageSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
@@ -15,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.processStripImage
 import eu.kanade.tachiyomi.util.system.dpToPx
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -23,9 +25,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
-import okio.Buffer
+import okio.BufferedSource
+import okio.ByteString.Companion.decodeHex
+import okio.buffer
+import okio.source
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+
+private val JPEG_SIGNATURE = "ffd8ff".decodeHex()
+private val PNG_SIGNATURE = "89504e470d0a1a0a".decodeHex()
 
 /**
  * Holder of the webtoon reader for a single page of a chapter.
@@ -183,15 +191,19 @@ class WebtoonPageHolder(
         val streamFn = page?.stream ?: return
 
         try {
-            val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
-            // Splitting and merging decode the image, which is CPU work
-            val (source, isAnimated) = withContext(Dispatchers.Default) {
-                val source = viewer.simpleLongStrip.page.processStripImage(buffer)
-                val isAnimated = ImageUtil.isAnimatedAndSupported(source)
-                Pair(source, isAnimated)
+            val original = ReaderImageSource { streamFn().source().buffer() }
+            val (source, isAnimated) = withContext(Dispatchers.IO) {
+                original.open().use { input ->
+                    val processed = viewer.simpleLongStrip.page.processStripImage(input)
+                    if (processed === input) {
+                        original to isAnimated(input)
+                    } else {
+                        ReaderImageSource { processed.peek() } to processed.peek().use(::isAnimated)
+                    }
+                }
             }
             withContext(Dispatchers.Main) {
-                frame.setImage(
+                frame.setWebtoonImage(
                     source,
                     isAnimated,
                     ReaderPageImageView.Config(
@@ -202,12 +214,19 @@ class WebtoonPageHolder(
                 )
                 removeErrorLayout()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withContext(Dispatchers.Main) {
                 setError(e)
             }
         }
+    }
+
+    private fun isAnimated(source: BufferedSource): Boolean {
+        if (source.rangeEquals(0, JPEG_SIGNATURE) || source.rangeEquals(0, PNG_SIGNATURE)) return false
+        return ImageUtil.isAnimatedAndSupported(source.inputStream())
     }
 
     /**

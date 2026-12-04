@@ -7,6 +7,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.DownloadStream
+import eu.kanade.tachiyomi.ui.reader.model.ReaderBufferPool
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -118,12 +119,13 @@ class ChapterCache(
             live?.reserve(body.contentLength())
             return images.putAndAcquire(imageUrl) { out ->
                 body.source().use { source ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = source.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        live?.append(buffer, 0, n)
+                    imageCopyBuffers.useBuffer { buffer ->
+                        while (true) {
+                            val n = source.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                            live?.append(buffer, 0, n)
+                        }
                     }
                 }
             }
@@ -138,3 +140,5 @@ class ChapterCache(
     private val Chapter.key: String
         get() = "$mangaId$url"
 }
+
+private val imageCopyBuffers = ReaderBufferPool(size = 1 shl 16, capacity = 4)

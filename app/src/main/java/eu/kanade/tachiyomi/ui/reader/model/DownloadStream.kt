@@ -16,16 +16,19 @@ class DownloadStream internal constructor(
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val lock = Object()
     private var data = ByteArray(0)
+    private var head = 0
     private var size = 0
+    private var received = 0
     private var done = false
     private var hasReader = false
     private var error: Throwable? = null
 
-    /** Presizes for [bytes], e.g. Content-Length; ignored if implausible. */
+    /** Uses Content-Length to size the first buffer, up to one transfer chunk. */
     fun reserve(bytes: Long) {
         synchronized(lock) {
-            if (error == null && !done && bytes > data.size && bytes <= maxBytes) {
-                grow(bytes.toInt())
+            val capacity = minOf(bytes, INITIAL_BUFFER_BYTES.toLong())
+            if (error == null && !done && capacity > data.size && bytes <= maxBytes) {
+                grow(capacity.toInt())
             }
         }
     }
@@ -33,18 +36,24 @@ class DownloadStream internal constructor(
     fun append(src: ByteArray, offset: Int, length: Int) {
         synchronized(lock) {
             if (error != null || done) return
-            val needed = size.toLong() + length
-            if (needed > maxBytes) {
+            if (length > maxBytes - received) {
                 // Too big to decode while downloading; the whole-file decode takes over.
                 drop("Download too large to stream")
                 return
             }
+            val needed = size + length
             if (needed > data.size) {
-                val capacity = maxOf(needed, minOf(maxOf(data.size.toLong() * 2, 1 shl 16), maxBytes.toLong()))
-                if (!grow(capacity.toInt())) return
+                val doubled = maxOf(data.size.toLong() * 2, INITIAL_BUFFER_BYTES.toLong())
+                val capacity = maxOf(needed, doubled.coerceAtMost(maxBytes.toLong()).toInt())
+                if (!grow(capacity)) return
             }
-            System.arraycopy(src, offset, data, size, length)
+            if (length == 0) return
+            val tail = indexAfter(size)
+            val first = minOf(length, data.size - tail)
+            System.arraycopy(src, offset, data, tail, first)
+            if (first < length) System.arraycopy(src, offset + first, data, 0, length - first)
             size += length
+            received += length
             lock.notifyAll()
         }
     }
@@ -60,6 +69,7 @@ class DownloadStream internal constructor(
 
     /** From the start; [Reader.read] blocks for bytes. Closing it drops what's kept. */
     fun reader(): Reader = synchronized(lock) {
+        check(!hasReader)
         hasReader = true
         Reader()
     }
@@ -74,7 +84,7 @@ class DownloadStream internal constructor(
             return false
         }
         val replacement = try {
-            data.copyOf(capacity)
+            ByteArray(capacity).also { copyUnreadTo(it, 0, size) }
         } catch (_: OutOfMemoryError) {
             budget.release(capacity)
             drop("Out of memory buffering the download")
@@ -82,7 +92,24 @@ class DownloadStream internal constructor(
         }
         budget.release(data.size)
         data = replacement
+        head = 0
         return true
+    }
+
+    private fun indexAfter(count: Int): Int {
+        val toEnd = data.size - head
+        return if (count < toEnd) head + count else count - toEnd
+    }
+
+    private fun copyUnreadTo(destination: ByteArray, offset: Int, count: Int) {
+        val first = minOf(count, data.size - head)
+        System.arraycopy(data, head, destination, offset, first)
+        if (first < count) System.arraycopy(data, 0, destination, offset + first, count - first)
+    }
+
+    private fun consume(count: Int) {
+        head = indexAfter(count)
+        size -= count
     }
 
     // Rather than hold a second copy of the page.
@@ -90,55 +117,58 @@ class DownloadStream internal constructor(
         if (error == null) error = IOException(why)
         budget.release(data.size)
         data = ByteArray(0)
+        head = 0
         size = 0
         lock.notifyAll()
     }
 
     private companion object {
         const val DEFAULT_MAX_BYTES = 64 shl 20
+        const val INITIAL_BUFFER_BYTES = 1 shl 16
         val sharedBudget = StreamMemoryBudget(
             (Runtime.getRuntime().maxMemory() / 8).coerceIn(8L shl 20, 128L shl 20),
         )
     }
 
     inner class Reader : InputStream() {
-        private var position = 0
-
         /** All read; throws if the download failed. */
         val ended: Boolean
             get() = synchronized(lock) {
                 checkError()
-                done && position >= size
+                done && size == 0
             }
 
         override fun read(): Int {
             synchronized(lock) {
-                while (position >= size && !done && error == null) lock.wait()
+                while (size == 0 && !done && error == null) lock.wait()
                 checkError()
-                return if (position >= size) -1 else data[position++].toInt() and 0xFF
+                if (size == 0) return -1
+                val value = data[head].toInt() and 0xFF
+                consume(1)
+                return value
             }
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             synchronized(lock) {
                 if (len == 0) return 0
-                while (position >= size && !done && error == null) lock.wait()
+                while (size == 0 && !done && error == null) lock.wait()
                 checkError()
-                if (position >= size) return -1
-                val n = minOf(len, size - position)
-                System.arraycopy(data, position, b, off, n)
-                position += n
+                if (size == 0) return -1
+                val n = minOf(len, size)
+                copyUnreadTo(b, off, n)
+                consume(n)
                 return n
             }
         }
 
-        override fun available(): Int = synchronized(lock) { if (error != null) 0 else size - position }
+        override fun available(): Int = synchronized(lock) { if (error != null) 0 else size }
 
         /** Waits up to [timeoutMs] for [min] unread bytes or the end. */
         fun await(min: Int, timeoutMs: Long) {
             synchronized(lock) {
                 val until = System.nanoTime() + timeoutMs * 1_000_000
-                while (size - position < min && !done && error == null) {
+                while (size < min && !done && error == null) {
                     val left = (until - System.nanoTime()) / 1_000_000
                     if (left <= 0) return
                     lock.wait(left)

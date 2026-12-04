@@ -4,69 +4,59 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.async.coroutines.awaitAsList
-import app.cash.sqldelight.async.coroutines.awaitAsOne
-import kotlin.properties.Delegates
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-@Suppress("unused")
-class QueryPagingSource<RowType : Any>(
-    val countQuery: () -> Query<Long>,
-    val queryProvider: (Long, Long) -> Query<RowType>,
+internal class QueryPagingSource<RowType : Any>(
+    private val queryProvider: (limit: Long, offset: Long) -> Query<RowType>,
 ) : PagingSource<Long, RowType>(), Query.Listener {
 
-    override val jumpingSupported: Boolean = true
-
-    private var currentQuery: Query<RowType>? by Delegates.observable(null) { _, old, new ->
-        old?.removeListener(this)
-        new?.addListener(this)
-    }
-
     init {
-        registerInvalidatedCallback {
-            currentQuery?.removeListener(this)
-            currentQuery = null
-        }
+        val query = queryProvider(1, 0)
+        query.addListener(this)
+        registerInvalidatedCallback { query.removeListener(this) }
     }
 
     override suspend fun load(params: LoadParams<Long>): LoadResult<Long, RowType> {
-        try {
+        return try {
             val key = params.key ?: 0L
-            val loadSize = params.loadSize
-            val count = countQuery().awaitAsOne()
-
-            val (offset, limit) = when (params) {
-                is LoadParams.Prepend -> key - loadSize to loadSize.toLong()
-                else -> key to loadSize.toLong()
+            val loadSize = params.loadSize.toLong()
+            if (params is LoadParams.Prepend) {
+                val limit = minOf(key, loadSize)
+                val offset = key - limit
+                val rows = queryRows(limit, offset)
+                LoadResult.Page(rows, offset.takeIf { it > 0 }, key)
+            } else {
+                loadForward(key, loadSize, refresh = params is LoadParams.Refresh)
             }
-
-            val data = queryProvider(limit, offset)
-                .also { currentQuery = it }
-                .awaitAsList()
-
-            val (prevKey, nextKey) = when (params) {
-                is LoadParams.Append -> (offset - loadSize to offset + loadSize)
-                else -> (offset to offset + loadSize)
-            }
-
-            return LoadResult.Page(
-                data = data,
-                prevKey = if (offset <= 0L || prevKey < 0L) null else prevKey,
-                nextKey = if (offset + loadSize >= count) null else nextKey,
-                itemsBefore = maxOf(0L, offset).toInt(),
-                itemsAfter = maxOf(0L, count - (offset + loadSize)).toInt(),
-            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            return LoadResult.Error(throwable = e)
+            LoadResult.Error(e)
         }
+    }
+
+    private suspend fun loadForward(offset: Long, limit: Long, refresh: Boolean): LoadResult.Page<Long, RowType> {
+        val rows = queryRows(limit + 1, offset)
+        if (refresh && rows.isEmpty() && offset > 0) return loadForward(0, limit, refresh = false)
+        return LoadResult.Page(
+            data = rows.take(limit.toInt()),
+            prevKey = offset.takeIf { it > 0 },
+            nextKey = (offset + limit).takeIf { rows.size > limit },
+        )
+    }
+
+    private suspend fun queryRows(limit: Long, offset: Long) = withContext(Dispatchers.IO) {
+        queryProvider(limit, offset).awaitAsList()
     }
 
     override fun getRefreshKey(state: PagingState<Long, RowType>): Long? {
-        return state.anchorPosition?.let { anchorPosition ->
-            val anchorPage = state.closestPageToPosition(anchorPosition)
-            anchorPage?.prevKey ?: anchorPage?.nextKey
-        }
+        val anchor = state.anchorPosition ?: return null
+        val page = state.closestPageToPosition(anchor) ?: return null
+        val center = (page.prevKey ?: 0L) + page.data.size / 2
+        return (center - state.config.initialLoadSize / 2).coerceAtLeast(0)
     }
 
-    override fun queryResultsChanged() {
-        invalidate()
-    }
+    override fun queryResultsChanged() = invalidate()
 }

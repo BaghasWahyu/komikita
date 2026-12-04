@@ -1,5 +1,8 @@
 package tachiyomi.data.history
 
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
+import tachiyomi.data.QueryPagingSource
 import tachiyomi.data.subscribeToList
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -34,11 +38,27 @@ class HistoryRepositoryImpl(
 ) : HistoryRepository {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun getHistory(query: String): Flow<List<HistoryWithRelations>> {
+    override fun getHistory(query: String): Flow<PagingData<HistoryWithRelations>> {
         return visibility.changes().flatMapLatest { hiddenCategories ->
-            database.historyViewQueries
-                .history(query, hiddenCategories, HistoryMapper::mapHistoryWithRelations)
-                .subscribeToList()
+            Pager(
+                config = PagingConfig(
+                    pageSize = 50,
+                    initialLoadSize = 50,
+                    prefetchDistance = 15,
+                    maxSize = 150,
+                    enablePlaceholders = false,
+                ),
+            ) {
+                QueryPagingSource { limit, offset ->
+                    database.historyViewQueries.history(
+                        query,
+                        hiddenCategories,
+                        limit,
+                        offset,
+                        HistoryMapper::mapHistoryWithRelations,
+                    )
+                }
+            }.flow
         }
     }
 

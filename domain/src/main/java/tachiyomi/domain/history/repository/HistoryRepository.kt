@@ -1,5 +1,6 @@
 package tachiyomi.domain.history.repository
 
+import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -9,7 +10,7 @@ import kotlin.time.Instant
 
 interface HistoryRepository {
 
-    fun getHistory(query: String): Flow<List<HistoryWithRelations>>
+    fun getHistory(query: String): Flow<PagingData<HistoryWithRelations>>
 
     suspend fun getLastHistory(): HistoryWithRelations?
 

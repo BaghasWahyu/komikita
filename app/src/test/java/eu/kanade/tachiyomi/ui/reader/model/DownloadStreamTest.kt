@@ -75,4 +75,66 @@ class DownloadStreamTest {
         budget.used shouldBe 0
         shouldThrow<IOException> { stream.reader().read() }
     }
+
+    @Test
+    fun reusesConsumedSpaceWithoutGrowing() {
+        val budget = StreamMemoryBudget(8)
+        val stream = DownloadStream(budget, 64)
+        stream.reserve(8)
+        stream.reader().use { reader ->
+            val bytes = ByteArray(12) { it.toByte() }
+            stream.append(bytes, 0, 6)
+            repeat(5) { reader.read() shouldBe it }
+            stream.append(bytes, 6, 6)
+            budget.used shouldBe 8
+
+            stream.finish()
+            reader.readBytes().toList() shouldBe bytes.drop(5)
+        }
+        budget.used shouldBe 0
+    }
+
+    @Test
+    fun growingAWrappedBufferKeepsUnreadBytesInOrder() {
+        val budget = StreamMemoryBudget(72)
+        val stream = DownloadStream(budget, 64)
+        stream.reserve(8)
+        stream.reader().use { reader ->
+            val bytes = ByteArray(16) { it.toByte() }
+            stream.append(bytes, 0, 6)
+            repeat(5) { reader.read() shouldBe it }
+            stream.append(bytes, 6, 6)
+            stream.append(bytes, 12, 4)
+            budget.used shouldBe 64
+
+            stream.finish()
+            reader.readBytes().toList() shouldBe bytes.drop(5)
+        }
+        budget.used shouldBe 0
+    }
+
+    @Test
+    fun consumptionDoesNotExtendTheStreamSizeLimit() {
+        val budget = StreamMemoryBudget(8)
+        val stream = DownloadStream(budget, 8)
+        stream.reader().use { reader ->
+            stream.append(ByteArray(8), 0, 8)
+            repeat(8) { reader.read() shouldBe 0 }
+
+            stream.append(byteArrayOf(1), 0, 1)
+
+            shouldThrow<IOException> { reader.read() }
+        }
+        budget.used shouldBe 0
+    }
+
+    @Test
+    fun contentLengthOnlyReservesOneTransferChunk() {
+        val budget = StreamMemoryBudget(128 * 1024)
+        DownloadStream(budget, 128 * 1024).use { stream ->
+            stream.reserve(128 * 1024L)
+            budget.used shouldBe 64 * 1024
+        }
+        budget.used shouldBe 0
+    }
 }

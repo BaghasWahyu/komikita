@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.result.ResultEffect
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.history.HistoryScreen
@@ -27,7 +29,6 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.clear_history_completed
-import tachiyomi.i18n.internal_error
 import tachiyomi.i18n.no_next_chapter
 
 @Composable
@@ -40,9 +41,11 @@ fun HistoryTab(
 
     val viewModel = metroViewModel<HistoryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val history = viewModel.history.collectAsLazyPagingItems()
 
     HistoryScreen(
         state = state,
+        history = history,
         snackbarHostState = snackbarHostState,
         onSearchQueryChange = viewModel::updateSearchQuery,
         onClickCover = { navigator.push(MangaRoute(it)) },
@@ -103,8 +106,8 @@ fun HistoryTab(
         null -> {}
     }
 
-    LaunchedEffect(state.list) {
-        if (state.list != null) {
+    LaunchedEffect(history.loadState.refresh) {
+        if (history.loadState.refresh !is LoadState.Loading) {
             (context as? MainActivity)?.ready = true
         }
     }
@@ -112,8 +115,6 @@ fun HistoryTab(
     LaunchedEffect(Unit) {
         viewModel.events.collectLatest { e ->
             when (e) {
-                HistoryViewModel.Event.InternalError ->
-                    snackbarHostState.showSnackbar(context.stringResource(MR.strings.internal_error))
                 HistoryViewModel.Event.HistoryCleared ->
                     snackbarHostState.showSnackbar(context.stringResource(MR.strings.clear_history_completed))
                 is HistoryViewModel.Event.OpenChapter -> openChapter(context, snackbarHostState, e.chapter)

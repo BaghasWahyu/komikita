@@ -38,6 +38,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView.EASE_OUT_QU
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE
 import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
+import eu.kanade.tachiyomi.data.coil.ReaderImageSource
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.webtoonStrips
 import eu.kanade.tachiyomi.data.coil.webtoonTiles
@@ -88,7 +89,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
     }
 
-    private var stripRequest: Disposable? = null
+    private var imageRequest: Disposable? = null
 
     private var config: Config? = null
 
@@ -172,6 +173,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun setImage(drawable: Drawable, config: Config) {
+        cancelImageRequest()
         this.config = config
         if (drawable is Animatable) {
             prepareAnimatedImageView()
@@ -183,22 +185,35 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun setImage(source: BufferedSource, isAnimated: Boolean, config: Config) {
+        if (isWebtoon) {
+            setWebtoonImage(ReaderImageSource { source.peek() }, isAnimated, config)
+            return
+        }
+        cancelImageRequest()
         this.config = config
         if (isAnimated) {
             prepareAnimatedImageView()
             setAnimatedImage(source, config)
-        } else if (isWebtoon) {
-            prepareStripImageView()
-            setStripImage(source, config)
         } else {
             prepareNonAnimatedImageView()
             setNonAnimatedImage(source, config)
         }
     }
 
+    internal fun setWebtoonImage(source: ReaderImageSource, isAnimated: Boolean, config: Config) {
+        cancelImageRequest()
+        this.config = config
+        if (isAnimated) {
+            prepareAnimatedImageView()
+            setAnimatedImage(source, config)
+        } else {
+            prepareStripImageView()
+            setStripImage(source, config)
+        }
+    }
+
     fun recycle() {
-        stripRequest?.dispose()
-        stripRequest = null
+        cancelImageRequest()
         pageView?.let {
             when (it) {
                 is SubsamplingScaleImageView -> it.recycle()
@@ -207,6 +222,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
             }
             it.isVisible = false
         }
+    }
+
+    private fun cancelImageRequest() {
+        imageRequest?.dispose()
+        imageRequest = null
     }
 
     /**
@@ -347,7 +367,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         applyPageColorFilter()
     }
 
-    private fun setStripImage(data: BufferedSource, config: Config) {
+    private fun setStripImage(data: ReaderImageSource, config: Config) {
         val view = pageView as? WebtoonStripImageView ?: return
         var allowTiles = true
         view.onReload = { requestStrips(view, data, config, isReload = true, allowTiles = allowTiles) }
@@ -360,16 +380,15 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private fun requestStrips(
         view: WebtoonStripImageView,
-        data: BufferedSource,
+        data: ReaderImageSource,
         config: Config,
         isReload: Boolean,
         allowTiles: Boolean,
     ) {
         // A recycled view is reused for another page, where a request still running for the old one must not land
-        stripRequest?.dispose()
-        stripRequest = ImageRequest.Builder(context)
-            // Peeking leaves the data whole for decoding again after the strips were freed off screen
-            .data(data.peek())
+        cancelImageRequest()
+        imageRequest = ImageRequest.Builder(context)
+            .data(data)
             .memoryCachePolicy(CachePolicy.DISABLED)
             .diskCachePolicy(CachePolicy.DISABLED)
             .target(
@@ -467,7 +486,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             )
             .crossfade(false)
             .build()
-        context.imageLoader.enqueue(request)
+        imageRequest = context.imageLoader.enqueue(request)
     }
 
     private fun Int.getSystemScaledDuration(): Int {

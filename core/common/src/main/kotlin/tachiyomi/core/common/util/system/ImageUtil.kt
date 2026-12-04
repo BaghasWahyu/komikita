@@ -74,16 +74,18 @@ object ImageUtil {
     }
 
     fun isAnimatedAndSupported(source: BufferedSource): Boolean {
-        return try {
-            val type = findImageType(source.peek().inputStream()) ?: return false
-            when (type) {
-                ImageType.GIF -> true
-                ImageType.WEBP, ImageType.HEIF -> {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-                    ImageDecoder.open(source.peek().inputStream()).use { dec -> dec.pages > 1 }
-                }
+        return source.peek().inputStream().use(::isAnimatedAndSupported)
+    }
 
-                else -> false
+    fun isAnimatedAndSupported(stream: InputStream): Boolean {
+        return try {
+            ImageDecoder.open(stream).use { decoder ->
+                when (decoder.format) {
+                    ImageDecoder.Format.GIF -> true
+                    ImageDecoder.Format.WEBP, ImageDecoder.Format.HEIF ->
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && decoder.pages > 1
+                    else -> false
+                }
             }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR) { "isAnimatedAndSupported: ${e.message}" }

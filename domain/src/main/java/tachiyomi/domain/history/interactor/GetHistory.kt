@@ -1,5 +1,6 @@
 package tachiyomi.domain.history.interactor
 
+import androidx.paging.PagingData
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.history.model.History
@@ -15,7 +16,7 @@ class GetHistory(
         return repository.getHistoryByMangaId(mangaId)
     }
 
-    fun subscribe(query: String): Flow<List<HistoryWithRelations>> {
+    fun subscribe(query: String): Flow<PagingData<HistoryWithRelations>> {
         return repository.getHistory(query)
     }
 }

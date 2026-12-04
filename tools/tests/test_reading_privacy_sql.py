@@ -51,9 +51,10 @@ class ReadingPrivacySqlTest(unittest.TestCase):
                             chapter_id=manga_id, read_at=30, read_duration=100)
         self.database.execute("INSERT INTO manga_category(manga_id,category_id) VALUES (1,1),(1,2),(2,1)")
 
-    def visible_history(self, hidden):
+    def visible_history(self, hidden, limit=100, offset=0):
         sql = query(SQL / "view/historyView.sq", "history").replace(":hiddenCategories", f"({hidden})")
-        return [row[1] for row in self.database.execute(sql, {"query": ""})]
+        params = {"query": "", "limit": limit, "offset": offset}
+        return [row[1] for row in self.database.execute(sql, params)]
 
     def visible_updates(self, hidden):
         sql = query(SQL / "view/updatesView.sq", "getUnreadUpdates").replace(":hiddenCategories", f"({hidden})")
@@ -70,6 +71,11 @@ class ReadingPrivacySqlTest(unittest.TestCase):
         self.assertEqual(set(self.visible_updates("0")), {1, 2})
         self.assertEqual(set(self.visible_history("0,2")), {2})
         self.assertEqual(set(self.visible_updates("0,2")), {2})
+
+    def test_history_pages_keep_timestamp_ties_ordered_after_visibility_filtering(self):
+        self.assertEqual(self.visible_history("2", limit=1, offset=0), [3])
+        self.assertEqual(self.visible_history("2", limit=1, offset=1), [2])
+        self.assertEqual(self.visible_history("2", limit=1, offset=2), [])
 
     def test_migration_preserves_history_and_activity_upsert_is_idempotent_for_completions(self):
         self.database.executescript((SQL / "migrations/20.sqm").read_text(encoding="utf-8"))

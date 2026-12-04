@@ -34,6 +34,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.DownloadStream
+import eu.kanade.tachiyomi.ui.reader.model.ReaderBufferPool
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -74,7 +75,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 
-private const val STREAM_CHUNK = 1 shl 18
+private val streamDecodeBuffers = ReaderBufferPool(size = 1 shl 18, capacity = 1)
 
 /** Longest a streaming feed waits before rechecking that the page is still wanted. */
 private const val STREAM_WAIT_MS = 1000L
@@ -1335,26 +1336,27 @@ open class WebGpuViewer(
                         override fun available() = 0
                     }
                     logcat(LogPriority.INFO) { "Decoding while downloading ${pageName(page)}" }
-                    val chunk = ByteArray(STREAM_CHUNK)
-                    ImageDecoder.open(headerOnly, complete = false).let { dec ->
-                        var fed = false
-                        var fedAt = 0L
-                        // Blocks for new bytes: decoding again on none only repeats work.
-                        buildPage(page, dec, streaming = true) {
-                            if (fed) return@buildPage false
-                            while (reader.available() == 0 && !reader.ended) {
-                                if (!synchronized(lock) { pageInCache(page) }) return@buildPage false
-                                reader.await(1, STREAM_WAIT_MS)
+                    streamDecodeBuffers.useBuffer { chunk ->
+                        ImageDecoder.open(headerOnly, complete = false).let { dec ->
+                            var fed = false
+                            var fedAt = 0L
+                            // Blocks for new bytes: decoding again on none only repeats work.
+                            buildPage(page, dec, streaming = true) {
+                                if (fed) return@buildPage false
+                                while (reader.available() == 0 && !reader.ended) {
+                                    if (!synchronized(lock) { pageInCache(page) }) return@buildPage false
+                                    reader.await(1, STREAM_WAIT_MS)
+                                }
+                                val gap = fedAt + STREAM_BATCH_MS - SystemClock.uptimeMillis()
+                                if (gap > 0) reader.await(Int.MAX_VALUE, gap)
+                                while (reader.available() > 0) dec.pushData(chunk, 0, reader.read(chunk))
+                                fedAt = SystemClock.uptimeMillis()
+                                if (reader.ended) {
+                                    dec.markComplete()
+                                    fed = true
+                                }
+                                true
                             }
-                            val gap = fedAt + STREAM_BATCH_MS - SystemClock.uptimeMillis()
-                            if (gap > 0) reader.await(Int.MAX_VALUE, gap)
-                            while (reader.available() > 0) dec.pushData(chunk, 0, reader.read(chunk))
-                            fedAt = SystemClock.uptimeMillis()
-                            if (reader.ended) {
-                                dec.markComplete()
-                                fed = true
-                            }
-                            true
                         }
                     }
                 }

@@ -51,7 +51,8 @@ AND NOT EXISTS (
 AND (0 NOT IN :hiddenCategories OR EXISTS (
     SELECT 1 FROM manga_category WHERE manga_category.manga_id = historyView.mangaId
 ))
-ORDER BY readAt DESC;
+ORDER BY readAt DESC, id DESC
+LIMIT :limit OFFSET :offset;
 
 getLatestHistory:
 SELECT

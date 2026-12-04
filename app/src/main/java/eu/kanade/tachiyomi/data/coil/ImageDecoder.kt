@@ -196,16 +196,14 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                 null
             }
             val band = createBitmap(frame.width, bandRows, config)
+            val pixels = frame.image.duplicate()
             val strips = stripRanges.map { range ->
                 val top = range.first
                 val rows = range.last - range.first + 1
                 if (rows != band.height) band.reconfigure(frame.width, rows, config)
-                band.copyPixelsFromBuffer(
-                    frame.image.duplicate().apply {
-                        position(top * rowBytes)
-                        limit((top + rows) * rowBytes)
-                    },
-                )
+                pixels.limit((top + rows) * rowBytes)
+                pixels.position(top * rowBytes)
+                band.copyPixelsFromBuffer(pixels)
                 val strip = if (needsCropOrScale) {
                     Bitmap.createBitmap(band, bounds.left, 0, bounds.width, rows, matrix, matrix != null)
                 } else {
