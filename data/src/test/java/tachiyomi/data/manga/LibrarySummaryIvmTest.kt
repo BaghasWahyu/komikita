@@ -243,14 +243,169 @@ class LibrarySummaryIvmTest {
             chapterId = ch1,
         )
 
-        // Execute migration 23 -> 24.
-        Database.Schema.synchronous().migrate(driver, 23, 24)
+        // Execute migrations 23 -> 26 (23.sqm, 24.sqm, 25.sqm).
+        Database.Schema.synchronous().migrate(driver, 23, 26)
 
         countSummaryRows() shouldBe 1L
         assertLibraryViewMatchesOracle()
 
         // Verify triggers work after migration.
-        insertChapter(favId, "/mc3", scanlator = "Keep", read = false, bookmark = false, upload = 800L, fetch = 850L)
+        insertChapter(
+            favId,
+            "/mc3",
+            scanlator = "Keep",
+            read = false,
+            bookmark = false,
+            upload = 800L,
+            fetch = 850L,
+            chapterNumber = 2.0,
+        )
+        assertLibraryViewMatchesOracle()
+    }
+
+    @Test
+    fun `counts unique chapter numbers across scan groups and preserves unnumbered chapters`() = runTest {
+        val mangaId = insertManga(url = "/dup", title = "Multi Scan", favoriteAt = 1_000L)
+
+        // Chapter 1 uploaded by two scan groups; only one is read.
+        val ch1a =
+            insertChapter(
+                mangaId,
+                "/c1a",
+                "GroupA",
+                read = true,
+                bookmark = false,
+                upload = 100L,
+                fetch = 100L,
+                chapterNumber = 1.0,
+            )
+        val ch1b =
+            insertChapter(
+                mangaId,
+                "/c1b",
+                "GroupB",
+                read = false,
+                bookmark = false,
+                upload = 110L,
+                fetch = 110L,
+                chapterNumber = 1.0,
+            )
+        // Chapter 2 uploaded by two scan groups; neither is read.
+        val ch2a =
+            insertChapter(
+                mangaId,
+                "/c2a",
+                "GroupA",
+                read = false,
+                bookmark = false,
+                upload = 200L,
+                fetch = 200L,
+                chapterNumber = 2.0,
+            )
+        insertChapter(
+            mangaId,
+            "/c2b",
+            "GroupB",
+            read = false,
+            bookmark = false,
+            upload = 210L,
+            fetch = 210L,
+            chapterNumber = 2.0,
+        )
+        // Two unnumbered extras (-1.0) are counted individually.
+        insertChapter(
+            mangaId,
+            "/ex1",
+            "GroupA",
+            read = true,
+            bookmark = false,
+            upload = 300L,
+            fetch = 300L,
+            chapterNumber = -1.0,
+        )
+        insertChapter(
+            mangaId,
+            "/ex2",
+            "GroupB",
+            read = false,
+            bookmark = false,
+            upload = 310L,
+            fetch = 310L,
+            chapterNumber = -1.0,
+        )
+
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 4L // ch1, ch2, ex1, ex2
+            it.readCount shouldBe 2L // ch1, ex1
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Reading the second scan group for chapter 1 must not double-count readCount.
+        database.chapterQueries.update(
+            userRead = true,
+            userBookmark = null,
+            userLastPageRead = null,
+            stateDateFetch = null,
+            id = ch1b,
+        )
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 4L
+            it.readCount shouldBe 2L
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Unreading ch1a while ch1b is still read keeps readCount at 2.
+        database.chapterQueries.update(
+            userRead = false,
+            userBookmark = null,
+            userLastPageRead = null,
+            stateDateFetch = null,
+            id = ch1a,
+        )
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 4L
+            it.readCount shouldBe 2L
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Excluding GroupB removes ch1b (the only read ch1) and ex2 (unread), leaving ch1 unread, ch2 unread, ex1 read.
+        database.excluded_scanlatorQueries.insert(mangaId, "GroupB")
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 3L // ch1, ch2, ex1
+            it.readCount shouldBe 1L // ex1
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Re-including GroupB restores counts.
+        database.excluded_scanlatorQueries.remove(mangaId, listOf("GroupB"))
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 4L
+            it.readCount shouldBe 2L
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Deleting ch1b (the only read copy of ch1) decrements readCount but keeps totalCount (ch1a remains).
+        database.chapterQueries.removeChaptersWithIds(listOf(ch1b))
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 4L
+            it.readCount shouldBe 1L
+        }
+        assertLibraryViewMatchesOracle()
+
+        // Changing ch2a's chapter number from 2.0 to 3.0 creates a new unique chapter.
+        database.chapterQueries.updateRemote(
+            remoteName = "Ch 3",
+            remoteScanlator = "GroupA",
+            remoteChapterNumber = 3.0,
+            remoteOrder = 3L,
+            remoteDateUpload = Instant.fromEpochMilliseconds(200L),
+            remoteMemo = JsonObject(emptyMap()),
+            id = ch2a,
+        )
+        readLibraryViewRows().single().let {
+            it.totalCount shouldBe 5L // ch1, ch2, ch3, ex1, ex2
+            it.readCount shouldBe 1L
+        }
         assertLibraryViewMatchesOracle()
     }
 
@@ -388,13 +543,14 @@ class LibrarySummaryIvmTest {
         bookmark: Boolean,
         upload: Long?,
         fetch: Long,
+        chapterNumber: Double = 1.0,
     ): Long {
         return database.chapterQueries.insertReturningId(
             mangaId = mangaId,
             remoteUrl = url,
             remoteName = url,
             remoteScanlator = scanlator,
-            remoteChapterNumber = 1.0,
+            remoteChapterNumber = chapterNumber,
             remoteDateUpload = upload?.let { Instant.fromEpochMilliseconds(it) },
             remoteOrder = 1L,
             remoteMemo = JsonObject(emptyMap()),
@@ -503,8 +659,10 @@ class LibrarySummaryIvmTest {
             LEFT JOIN (
                 SELECT
                     chapter.manga_id,
-                    count(*) AS total,
-                    sum(user_read) AS readCount,
+                    count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
+                        + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0) AS total,
+                    count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
+                        + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS readCount,
                     max(chapter.remote_date_upload) AS latestUpload,
                     max(chapter.state_date_fetch) AS fetchedAt,
                     sum(chapter.user_bookmark) AS bookmarkCount

@@ -25,6 +25,7 @@ CREATE TABLE chapter(
 CREATE INDEX chapter_state_date_fetch_index ON chapter(state_date_fetch);
 CREATE INDEX chapter_unread_state_date_fetch_index ON chapter(state_date_fetch) WHERE user_read = 0;
 CREATE INDEX chapter_library_agg_index ON chapter(manga_id, remote_scanlator, user_read, user_bookmark, remote_date_upload, state_date_fetch);
+CREATE INDEX chapter_manga_number_read_index ON chapter(manga_id, remote_chapter_number, user_read);
 
 getChapterById:
 SELECT

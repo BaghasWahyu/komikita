@@ -61,8 +61,10 @@ BEGIN
         (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = new.id)
     FROM (
         SELECT
-            count(*) AS total,
-            sum(chapter.user_read) AS read_count,
+            count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0) AS total,
+            count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS read_count,
             sum(chapter.user_bookmark) AS bookmark_count,
             max(chapter.remote_date_upload) AS latest_upload,
             max(chapter.state_date_fetch) AS fetched_at
@@ -94,8 +96,38 @@ AND (
 )
 BEGIN
     UPDATE library_summary
-    SET total_count = total_count + 1,
-        read_count = read_count + new.user_read,
+    SET total_count = total_count + CASE
+            WHEN new.remote_chapter_number < 0 THEN 1
+            WHEN NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = new.manga_id
+                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.id != new.id
+                AND excluded_scanlator.scanlator IS NULL
+            ) THEN 1
+            ELSE 0
+        END,
+        read_count = read_count + CASE
+            WHEN new.user_read = 0 THEN 0
+            WHEN new.remote_chapter_number < 0 THEN 1
+            WHEN NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = new.manga_id
+                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.id != new.id
+                AND chapter.user_read = 1
+                AND excluded_scanlator.scanlator IS NULL
+            ) THEN 1
+            ELSE 0
+        END,
         bookmark_count = bookmark_count + new.user_bookmark,
         latest_upload = CASE
             WHEN new.remote_date_upload IS NULL THEN latest_upload
@@ -110,9 +142,10 @@ BEGIN
 END;
 
 CREATE TRIGGER library_summary_chapter_update
-AFTER UPDATE OF user_read, user_bookmark, state_date_fetch, remote_date_upload, remote_scanlator ON chapter
+AFTER UPDATE OF user_read, user_bookmark, state_date_fetch, remote_date_upload, remote_scanlator, remote_chapter_number ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
 AND old.remote_scanlator IS new.remote_scanlator
+AND old.remote_chapter_number = new.remote_chapter_number
 AND (
     new.remote_scanlator IS NULL
     OR NOT EXISTS (
@@ -122,7 +155,23 @@ AND (
 )
 BEGIN
     UPDATE library_summary
-    SET read_count = read_count + (new.user_read - old.user_read),
+    SET read_count = read_count + CASE
+            WHEN new.user_read = old.user_read THEN 0
+            WHEN new.remote_chapter_number < 0 THEN (new.user_read - old.user_read)
+            WHEN NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = new.manga_id
+                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.id != new.id
+                AND chapter.user_read = 1
+                AND excluded_scanlator.scanlator IS NULL
+            ) THEN (new.user_read - old.user_read)
+            ELSE 0
+        END,
         bookmark_count = bookmark_count + (new.user_bookmark - old.user_bookmark),
         latest_upload = CASE
             WHEN new.remote_date_upload IS old.remote_date_upload THEN latest_upload
@@ -156,13 +205,18 @@ BEGIN
 END;
 
 CREATE TRIGGER library_summary_chapter_scanlator_update
-AFTER UPDATE OF remote_scanlator ON chapter
+AFTER UPDATE OF remote_scanlator, remote_chapter_number ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
-AND old.remote_scanlator IS NOT new.remote_scanlator
+AND (
+    old.remote_scanlator IS NOT new.remote_scanlator
+    OR old.remote_chapter_number != new.remote_chapter_number
+)
 BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
-            SELECT count(*)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
@@ -171,7 +225,9 @@ BEGIN
             AND excluded_scanlator.scanlator IS NULL
         ), 0),
         read_count = coalesce((
-            SELECT sum(chapter.user_read)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
@@ -238,8 +294,36 @@ AND (
 )
 BEGIN
     UPDATE library_summary
-    SET total_count = total_count - 1,
-        read_count = read_count - old.user_read,
+    SET total_count = total_count - CASE
+            WHEN old.remote_chapter_number < 0 THEN 1
+            WHEN NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = old.manga_id
+                AND chapter.remote_chapter_number = old.remote_chapter_number
+                AND excluded_scanlator.scanlator IS NULL
+            ) THEN 1
+            ELSE 0
+        END,
+        read_count = read_count - CASE
+            WHEN old.user_read = 0 THEN 0
+            WHEN old.remote_chapter_number < 0 THEN 1
+            WHEN NOT EXISTS (
+                SELECT 1
+                FROM chapter
+                LEFT JOIN excluded_scanlator
+                ON chapter.manga_id = excluded_scanlator.manga_id
+                AND chapter.remote_scanlator = excluded_scanlator.scanlator
+                WHERE chapter.manga_id = old.manga_id
+                AND chapter.remote_chapter_number = old.remote_chapter_number
+                AND chapter.user_read = 1
+                AND excluded_scanlator.scanlator IS NULL
+            ) THEN 1
+            ELSE 0
+        END,
         bookmark_count = bookmark_count - old.user_bookmark,
         latest_upload = CASE
             WHEN old.remote_date_upload IS latest_upload THEN (
@@ -382,7 +466,9 @@ WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
 BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
-            SELECT count(*)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
@@ -391,7 +477,9 @@ BEGIN
             AND excluded_scanlator.scanlator IS NULL
         ), 0),
         read_count = coalesce((
-            SELECT sum(chapter.user_read)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
@@ -449,7 +537,9 @@ WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
 BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
-            SELECT count(*)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
@@ -458,7 +548,9 @@ BEGIN
             AND excluded_scanlator.scanlator IS NULL
         ), 0),
         read_count = coalesce((
-            SELECT sum(chapter.user_read)
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
             LEFT JOIN excluded_scanlator
             ON chapter.manga_id = excluded_scanlator.manga_id
