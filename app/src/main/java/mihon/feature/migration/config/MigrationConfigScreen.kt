@@ -44,7 +44,7 @@ import eu.kanade.presentation.browse.components.SourceIcon
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
-import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -384,7 +384,7 @@ class MigrationConfigViewModel(
             .mapNotNull { it.toLongOrNull() }
         val sources = sourceManager.getAll()
             .asSequence()
-            .filterIsInstance<HttpSource>()
+            .filterNot { it.isLocalOrStub() }
             .filter { it.lang in languages }
             .map {
                 val source = Source(

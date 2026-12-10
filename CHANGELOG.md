@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Merge Mihon upstream through `f7f294511`, adding reader auto scroll, predictive back animations, Material 3 `ModalBottomSheet`, WebView user-agent/client-hints/third-party cookie fixes, unknown scanlator exclusion, and Kotlin 2.5.0 / Compose BOM 2026.12.00 / WebGPU viewer 60 updates.
 - Merge Mihon upstream through `0cbc0f171`, adding extension store icons, prioritizing the selected page and current chapter in online reader loading, and fixing list key, intent handling, and wheel picker crashes.
 - Merge Mihon upstream through `ede052af1`, updating WebGPU viewer to version 57 with fast rendering, final-tile display, and custom upscaler/downscaler settings. Retain KomiKita's newer XML dependency and direct resource imports.
 - Protect hidden categories with Android biometrics or device credentials, with automatic locking in the background and protected reader entry points.

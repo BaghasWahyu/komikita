@@ -21,10 +21,10 @@ class GetLanguagesWithSources(
         return combine(
             preferences.enabledLanguages.changes(),
             preferences.disabledSources.changes(),
-            repository.getOnlineSources(),
+            repository.getSources(),
             libraryVisibility.hiddenSourceIdsFlow(),
-        ) { enabledLanguage, disabledSource, onlineSources, hiddenSourceIds ->
-            onlineSources
+        ) { enabledLanguage, disabledSource, sources, hiddenSourceIds ->
+            sources
                 .filterNot { it.id in hiddenSourceIds }
                 .sortedWith(
                     compareBy<Source> { it.id.toString() in disabledSource }

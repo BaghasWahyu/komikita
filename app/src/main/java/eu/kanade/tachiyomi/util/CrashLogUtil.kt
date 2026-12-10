@@ -37,6 +37,7 @@ class CrashLogUtil(
     private val getManga: GetManga,
 ) {
 
+    @IgnorableReturnValue
     suspend fun dumpLogs(exception: Throwable? = null) = withContext(Dispatchers.IO) {
         val rawLog = File.createTempFile("komikita-logcat-", ".tmp", context.cacheDir)
         try {

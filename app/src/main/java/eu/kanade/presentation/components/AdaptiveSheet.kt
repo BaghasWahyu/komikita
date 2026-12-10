@@ -3,9 +3,6 @@ package eu.kanade.presentation.components
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import mihon.presentation.core.util.isTabletUi
 import tachiyomi.presentation.core.theme.glassBorder
@@ -25,36 +22,18 @@ fun AdaptiveSheet(
     useGlassUi: Boolean = LocalGlassUiEnabled.current,
     content: @Composable () -> Unit,
 ) {
-    val isTabletUi = isTabletUi()
     val colors = MaterialTheme.colorScheme
     val sheetColor = colors.surfaceContainerHigh
 
-    Dialog(
+    AdaptiveSheetImpl(
+        isTabletUi = isTabletUi(),
+        enableImplicitDismiss = enableImplicitDismiss,
         onDismissRequest = onDismissRequest,
-        properties = if (useGlassUi) glassDialogProperties else dialogProperties,
+        modifier = modifier,
+        containerColor = if (useGlassUi) sheetColor.copy(alpha = 0.90f) else sheetColor,
+        contentColor = colors.onSurface,
+        border = if (useGlassUi) glassBorder() else null,
     ) {
-        AdaptiveSheetImpl(
-            isTabletUi = isTabletUi,
-            enableImplicitDismiss = enableImplicitDismiss,
-            onDismissRequest = onDismissRequest,
-            modifier = modifier,
-            containerColor = if (useGlassUi) sheetColor.copy(alpha = 0.90f) else sheetColor,
-            contentColor = colors.onSurface,
-            border = if (useGlassUi) glassBorder() else null,
-        ) {
-            content()
-        }
+        content()
     }
 }
-
-private val dialogProperties = DialogProperties(
-    usePlatformDefaultWidth = false,
-    decorFitsSystemWindows = true,
-    blurBehindRadius = 0.dp,
-)
-
-private val glassDialogProperties = DialogProperties(
-    usePlatformDefaultWidth = false,
-    decorFitsSystemWindows = true,
-    blurBehindRadius = 8.dp,
-)

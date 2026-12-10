@@ -374,7 +374,7 @@ class UpdatesViewModel(
     fun markUpdatesRead(updates: List<UpdatesItem>, read: Boolean) {
         appScope.launch {
             val chaptersById = getChapter.awaitAll(updates.map { it.update.chapterId }).associateBy { it.id }
-            setReadStatus.await(
+            val _ = setReadStatus.await(
                 read = read,
                 chapters = updates
                     .mapNotNull { chaptersById[it.update.chapterId] }
@@ -410,7 +410,7 @@ class UpdatesViewModel(
             for ((mangaId, updates) in groupedUpdates) {
                 val manga = mangasById[mangaId] ?: continue
                 // Don't download if source isn't available
-                sourceManager.get(manga.source) ?: continue
+                if (sourceManager.get(manga.source) == null) continue
                 val chapters = updates.mapNotNull { chaptersById[it.update.chapterId] }
                 downloadManager.downloadChapters(manga, chapters)
             }

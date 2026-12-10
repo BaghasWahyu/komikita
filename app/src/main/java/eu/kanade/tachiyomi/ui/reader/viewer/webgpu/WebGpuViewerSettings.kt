@@ -2,14 +2,18 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,8 +33,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,11 +132,11 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
     val isPaged = resolved.type is ReadingMode.ViewerType.Pager
 
     val dualPageView by viewModel.preferences.dualPageView.collectAsState()
-    val configuration = LocalConfiguration.current
+    val windowSize = LocalWindowInfo.current.containerSize
     val isDual = isPaged && when (dualPageView) {
         ReaderPreferences.DualPageView.NEVER -> false
         ReaderPreferences.DualPageView.ALWAYS -> true
-        ReaderPreferences.DualPageView.WIDE -> configuration.screenWidthDp > configuration.screenHeightDp
+        ReaderPreferences.DualPageView.WIDE -> windowSize.width > windowSize.height
     }
     val isSingle = isPaged && !isDual
 
@@ -217,7 +222,7 @@ internal fun WebGpuViewerSettings(viewModel: ReaderSettingsViewModel) {
 
         val zoomStart by viewModel.preferences.zoomStart.collectAsState()
         SettingsChipRow(MR.strings.pref_zoom_start) {
-            ReaderPreferences.ZoomStart.mapIndexed { index, it ->
+            ReaderPreferences.ZoomStart.forEachIndexed { index, it ->
                 FilterChip(
                     selected = zoomStart == index + 1,
                     onClick = { viewModel.preferences.zoomStart.set(index + 1) },
@@ -391,6 +396,10 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
     val context = LocalContext.current
     val shader = pref.collectAsState().value.firstOrNull()
     val pick = rememberShaderPicker(pref, sampler = true)
+    val params by produceState(emptyList<ImageFilterWgsl.Param>(), shader?.file) {
+        value = shader?.let { WebGpuShaders.params(context, it, sampler = true) }.orEmpty()
+    }
+    var expanded by rememberSaveable(shader?.file) { mutableStateOf(false) }
 
     HeadingItem(labelRes)
     Row(
@@ -408,6 +417,18 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
         TextButton(onClick = pick) {
             Text(stringResource(MR.strings.action_choose_shader))
         }
+        if (params.isNotEmpty()) {
+            IconButton(onClick = { expanded = !expanded }) {
+                Icon(
+                    imageVector = if (expanded) {
+                        MaterialSymbols.Rounded.KeyboardArrowUp
+                    } else {
+                        MaterialSymbols.Rounded.KeyboardArrowDown
+                    },
+                    contentDescription = stringResource(MR.strings.shader_parameters),
+                )
+            }
+        }
         shader?.let {
             IconButton(onClick = { WebGpuShaders.remove(context, pref, it) }) {
                 Icon(
@@ -417,6 +438,7 @@ private fun SamplerItem(labelRes: StringResource, defaultName: String, pref: Pre
             }
         }
     }
+    if (shader != null && expanded) ShaderParams(pref, shader, params)
 }
 
 @Composable
@@ -521,7 +543,7 @@ private fun ShaderParams(
 
             val min = param.minimum
             val max = param.maximum
-            val title = "${param.name} (${param.type.name.lowercase()})"
+            val title = param.name
             val meta = if (min != null && max != null) {
                 stringResource(
                     MR.strings.shader_param_range,
@@ -538,7 +560,41 @@ private fun ShaderParams(
                 val itemModifier = Modifier
                     .weight(1f)
                     .padding(start = SettingsItemsPaddings.Horizontal, top = SettingsItemsPaddings.Vertical)
-                if (min != null && max != null && max > min) {
+                if (param.type == ImageFilterWgsl.ParamType.Bool) {
+                    val checked = value != 0f
+                    Row(
+                        modifier = itemModifier.toggleable(
+                            value = checked,
+                            role = Role.Checkbox,
+                            onValueChange = { set(if (it) 1f else 0f) },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+                            if (param.description.isNotEmpty()) {
+                                Text(text = param.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Checkbox(checked = checked, onCheckedChange = null)
+                    }
+                } else if (param.type == ImageFilterWgsl.ParamType.Enum) {
+                    Column(itemModifier) {
+                        Text(text = title, style = MaterialTheme.typography.bodyMedium)
+                        if (param.description.isNotEmpty()) {
+                            Text(text = param.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                            param.options.forEachIndexed { i, option ->
+                                FilterChip(
+                                    selected = value.roundToInt() == i,
+                                    onClick = { set(i.toFloat()) },
+                                    label = { Text(option) },
+                                )
+                            }
+                        }
+                    }
+                } else if (min != null && max != null && max > min) {
                     val span = max - min
                     val positions = if (integer && span <= SLIDER_POSITIONS) span.toInt() else SLIDER_POSITIONS
                     val position = ((value - min) / span * positions).roundToInt().coerceIn(0, positions)

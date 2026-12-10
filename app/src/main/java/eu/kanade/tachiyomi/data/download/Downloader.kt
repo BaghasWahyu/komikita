@@ -67,6 +67,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.app_name
+import tachiyomi.i18n.download_cbz_create_error
 import tachiyomi.i18n.download_insufficient_space
 import tachiyomi.i18n.download_queue_size_warning
 import tachiyomi.i18n.page_list_empty_error
@@ -707,7 +708,8 @@ class Downloader(
         dirname: String,
         tmpDir: UniFile,
     ) {
-        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")!!
+        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
+            ?: throw Exception(context.stringResource(MR.strings.download_cbz_create_error))
         ZipWriter(context, zip).use { writer ->
             tmpDir.listFiles()?.forEach { file ->
                 writer.write(file)
@@ -854,7 +856,11 @@ class Downloader(
         edit()
 
         if (wasRunning) {
-            if (queueState.value.isEmpty()) stopLocked() else startLocked()
+            if (queueState.value.isEmpty()) {
+                stopLocked()
+            } else {
+                val _ = startLocked()
+            }
         }
     }
 

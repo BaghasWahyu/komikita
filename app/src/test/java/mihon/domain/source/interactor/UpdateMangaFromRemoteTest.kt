@@ -68,7 +68,7 @@ class UpdateMangaFromRemoteTest {
         every { coverCache.hasCustomCover(mangaWithCover.id) } returns false
         every { coverCache.deleteFromCache(mangaWithCover, false) } returns 1
 
-        val result = update(source, mangaWithCover, fetchDetails = true, manualFetch = true).getOrThrow()
+        val result = update(source, mangaWithCover, updateDetails = true, manualFetch = true).getOrThrow()
 
         result.manga.thumbnailUrl shouldBe mangaWithCover.thumbnailUrl
         (result.manga.coverLastModified != null) shouldBe true
@@ -90,7 +90,7 @@ class UpdateMangaFromRemoteTest {
             throw failure
         }
 
-        val result = update(source, manga, fetchDetails = true, fetchChapters = true)
+        val result = update(source, manga, updateDetails = true, updateChapters = true)
 
         result.exceptionOrNull() shouldBe failure
         storedManga.description shouldBe "Synopsis"
@@ -117,7 +117,7 @@ class UpdateMangaFromRemoteTest {
         coEvery { syncChapters.await(listOf(sourceChapter), any(), source, false, null, emptyList()) } returns
             listOf(chapter)
 
-        val result = update(source, manga, fetchDetails = true, fetchChapters = true).getOrThrow()
+        val result = update(source, manga, updateDetails = true, updateChapters = true).getOrThrow()
 
         result.manga.description shouldBe "Synopsis"
         result.newChapters shouldBe listOf(chapter)
@@ -132,7 +132,7 @@ class UpdateMangaFromRemoteTest {
         }
         coEvery { syncChapters.await(any(), manga, source, false, null, listOf(chapter)) } returns emptyList()
 
-        update(source, manga, fetchDetails = true, fetchChapters = true).getOrThrow()
+        val _ = update(source, manga, updateDetails = true, updateChapters = true).getOrThrow()
 
         coVerify(exactly = 1) { source.getMangaUpdate(any(), any(), any(), any()) }
     }
@@ -148,7 +148,7 @@ class UpdateMangaFromRemoteTest {
         coEvery { syncChapters.await(listOf(sourceChapter), manga, source, false, null, emptyList()) } returns
             listOf(chapter)
 
-        val result = update(source, manga, fetchDetails = true, fetchChapters = true).getOrThrow()
+        val result = update(source, manga, updateDetails = true, updateChapters = true).getOrThrow()
 
         result.manga.description shouldBe "Synopsis"
         result.newChapters shouldBe listOf(chapter)
@@ -164,14 +164,14 @@ class UpdateMangaFromRemoteTest {
         storedManga = initializedManga
         val existingChapter = Chapter.create().copy(url = "/chapter/1", name = "Chapter 1")
         coEvery { chapterRepository.getChapterByMangaId(initializedManga.id) } returns listOf(existingChapter)
-        coEvery { source.getMangaUpdate(any(), any(), false, true) } coAnswers {
+        coEvery { source.getMangaUpdate(any(), any(), true, true) } coAnswers {
             SMangaUpdate(firstArg(), secondArg())
         }
         coEvery {
             syncChapters.await(any(), initializedManga, source, false, null, listOf(existingChapter))
         } returns emptyList()
 
-        update(source, initializedManga, fetchDetails = false, fetchChapters = true).getOrThrow()
+        val _ = update(source, initializedManga, updateDetails = false, updateChapters = true).getOrThrow()
 
         coVerify(exactly = 0) { mangaRepository.updateRemote(any()) }
         coVerify(exactly = 1) { chapterRepository.getChapterByMangaId(initializedManga.id) }

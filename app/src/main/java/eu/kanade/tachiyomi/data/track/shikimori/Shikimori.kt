@@ -12,6 +12,8 @@ import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.shikimori.dto.SMOAuth
 import kotlinx.serialization.json.Json
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.completed
 import tachiyomi.i18n.dropped
@@ -144,7 +146,8 @@ class Shikimori(
             val user = api.getCurrentUser()
             saveDisplayUsername(user.nickname)
             saveCredentials(user.id, oauth.accessToken)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, throwable = e) { "Failed to log in to Shikimori" }
             logout()
         }
     }

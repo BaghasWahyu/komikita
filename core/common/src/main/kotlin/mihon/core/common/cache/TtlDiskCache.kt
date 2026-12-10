@@ -165,6 +165,7 @@ class TtlDiskCache(
      * Stores what [write] writes as [key]'s value, replacing any there is. Nothing is stored when [write] throws.
      */
     @Throws(IOException::class)
+    @IgnorableReturnValue
     suspend fun put(key: String, write: (OutputStream) -> Unit): File = store(key, write) { it.file }
 
     /** Commits and pins under the same lock, so eviction cannot race the receiving reader. */
@@ -214,6 +215,7 @@ class TtlDiskCache(
         }
     }
 
+    @IgnorableReturnValue
     suspend fun remove(key: String): Boolean = locked {
         val entry = entries[fileName(key)] ?: return@locked false
         if (pins[entry.file.name] != null) return@locked false

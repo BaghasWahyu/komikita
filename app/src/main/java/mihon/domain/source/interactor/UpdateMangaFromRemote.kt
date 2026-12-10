@@ -38,8 +38,8 @@ class UpdateMangaFromRemote(
 ) {
     suspend operator fun invoke(
         manga: Manga,
-        fetchDetails: Boolean = false,
-        fetchChapters: Boolean = false,
+        updateDetails: Boolean = false,
+        updateChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
     ): Result<RemoteMangaUpdate> {
@@ -47,8 +47,8 @@ class UpdateMangaFromRemote(
         return invoke(
             source = source,
             manga = manga,
-            fetchDetails = fetchDetails,
-            fetchChapters = fetchChapters,
+            updateDetails = updateDetails,
+            updateChapters = updateChapters,
             manualFetch = manualFetch,
             fetchWindow = fetchWindow,
         )
@@ -57,8 +57,8 @@ class UpdateMangaFromRemote(
     suspend operator fun invoke(
         source: Source,
         manga: Manga,
-        fetchDetails: Boolean = false,
-        fetchChapters: Boolean = false,
+        updateDetails: Boolean = false,
+        updateChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
     ): Result<RemoteMangaUpdate> = withContext(Dispatchers.IO) {
@@ -68,7 +68,7 @@ class UpdateMangaFromRemote(
                 .sortedBy { it.sourceOrder }
                 .map(Chapter::toSChapter)
             // A combined request can hold up the details until the first chapter list finishes loading.
-            val earlyDetails = if (fetchDetails && fetchChapters && chapters.isEmpty()) {
+            val earlyDetails = if (updateDetails && updateChapters && chapters.isEmpty()) {
                 try {
                     source.getMangaUpdate(manga.toSManga(), chapters, fetchDetails = true, fetchChapters = false).manga
                 } catch (e: CancellationException) {
@@ -93,11 +93,16 @@ class UpdateMangaFromRemote(
             val update = source.getMangaUpdate(
                 manga = sourceManga,
                 chapters = chapters,
-                fetchDetails = fetchDetails && savedDetails == null,
-                fetchChapters = fetchChapters,
+                fetchDetails = savedDetails == null,
+                fetchChapters = updateChapters,
             )
-            awaitUpdateFromSource(currentManga, update.manga, manualFetch && savedDetails == null)
-            val newChapters = if (fetchChapters) {
+            val remoteManga = if (updateDetails && savedDetails == null) {
+                update.manga
+            } else {
+                currentManga.toSManga().apply { memo = update.manga.memo }
+            }
+            awaitUpdateFromSource(currentManga, remoteManga, manualFetch && savedDetails == null)
+            val newChapters = if (updateChapters) {
                 syncChaptersWithSource.await(
                     rawSourceChapters = update.chapters,
                     manga = currentManga,
@@ -118,16 +123,13 @@ class UpdateMangaFromRemote(
         }
     }
 
+    @IgnorableReturnValue
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
         manualFetch: Boolean,
     ): Boolean {
-        val remoteTitle = try {
-            remoteManga.title
-        } catch (_: UninitializedPropertyAccessException) {
-            ""
-        }
+        val remoteTitle = remoteManga.title
 
         // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
         val title =

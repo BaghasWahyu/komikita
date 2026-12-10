@@ -140,8 +140,8 @@ fun LibraryTab() {
                 onClickInvertSelection = viewModel::invertSelection,
                 onClickFilter = viewModel::showSettingsDialog,
                 onClickDownloads = { navigator.push(DownloadQueueRoute) },
-                onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
-                onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                onClickRefresh = { scope.launch { val _ = onClickRefresh(state.activeCategory) } },
+                onClickGlobalUpdate = { scope.launch { val _ = onClickRefresh(null) } },
                 onClickOpenRandomManga = {
                     scope.launch {
                         val randomItem = viewModel.getRandomLibraryItemForCurrentCategory()

@@ -475,7 +475,7 @@ class LibraryViewModel(
     fun markReadSelection(read: Boolean) {
         val selection = selectedManga
         appScope.launch {
-            setReadStatus.await(
+            val _ = setReadStatus.await(
                 mangas = selection,
                 read = read,
             )

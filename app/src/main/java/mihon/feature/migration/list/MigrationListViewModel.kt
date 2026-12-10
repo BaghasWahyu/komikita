@@ -160,7 +160,7 @@ class MigrationListViewModel(
 
             if (result != null && result.first.thumbnailUrl == null) {
                 try {
-                    updateMangaFromRemote(result.first, fetchDetails = true, manualFetch = true).getOrThrow().manga
+                    val _ = updateMangaFromRemote(result.first, updateDetails = true, manualFetch = true).getOrThrow()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -201,7 +201,7 @@ class MigrationListViewModel(
 
             val localManga = networkToLocalManga(searchResult)
             try {
-                updateMangaFromRemote(localManga, fetchChapters = true).getOrThrow()
+                val _ = updateMangaFromRemote(localManga, updateChapters = true).getOrThrow()
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
             }
@@ -236,7 +236,7 @@ class MigrationListViewModel(
                 val manga = getManga.await(target) ?: return@async null
                 try {
                     val source = sourceManager.get(manga.source)!!
-                    updateMangaFromRemote(source = source, manga = manga, fetchChapters = true).getOrThrow().manga
+                    updateMangaFromRemote(source = source, manga = manga, updateChapters = true).getOrThrow().manga
                 } catch (_: Exception) {
                     null
                 }

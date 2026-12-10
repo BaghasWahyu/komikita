@@ -84,7 +84,7 @@ class RestoreRepositoryImpl(
                     tracksByMangaId = tracksByMangaId,
                     historyByMangaId = historyByMangaId,
                 )
-                mangaRepository.update(update(restoredManga))
+                val _ = mangaRepository.update(update(restoredManga))
             }
         }
     }

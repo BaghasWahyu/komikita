@@ -55,6 +55,7 @@ import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.displayName
 import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.util.view.setIncognito
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +134,7 @@ private class ExtensionPreferenceScreen(
     sourcePreferences: SharedPreferences?,
     dialogKey: String?,
 ) {
-    val title = source.toString()
+    val title = source.displayName
 
     // Bumped on every change the library would rebind a preference's view for
     var version by mutableIntStateOf(0)
