@@ -103,7 +103,9 @@ fn main() {
         let start = Instant::now();
         for _ in 0..rounds {
             let mut scored: Vec<(f64, usize)> = black_box(&docs_fp32)
-                .chunks_exact(DIM)
+                .as_chunks::<DIM>()
+                .0
+                .iter()
                 .enumerate()
                 .map(|(i, doc)| (fp32_cosine(black_box(&query_fp32), doc), i))
                 .collect();

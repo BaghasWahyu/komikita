@@ -1,3 +1,4 @@
+use crate::clear_jni_exception;
 use adblock::{
     Engine,
     lists::{FilterSet, ParseOptions, RuleTypes, parse_filter},
@@ -9,11 +10,12 @@ use jni::{
     sys::{JNI_FALSE, jboolean},
 };
 use std::{
+    borrow::Cow,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::RwLock,
+    sync::{Arc, PoisonError, RwLock},
 };
 
-static ENGINE: RwLock<Option<Engine>> = RwLock::new(None);
+static ENGINE: RwLock<Option<Arc<Engine>>> = RwLock::new(None);
 
 fn network_options() -> ParseOptions {
     ParseOptions {
@@ -42,10 +44,6 @@ fn jni_boolean(action: impl FnOnce() -> bool) -> jboolean {
     catch_unwind(AssertUnwindSafe(action)).map_or(JNI_FALSE, jboolean::from)
 }
 
-fn read_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Option<String> {
-    env.get_string(value).ok().map(Into::into)
-}
-
 // SAFETY: The symbol and arguments match the JVM static method. JNI references stay in this call.
 #[allow(unsafe_code, clippy::needless_pass_by_value)]
 #[unsafe(no_mangle)]
@@ -55,13 +53,13 @@ pub extern "system" fn Java_app_komikita_core_nativecore_NativeAdBlockEngine_nat
     rules: JString<'_>,
 ) -> jboolean {
     jni_boolean(|| {
-        let Some(rules) = read_string(&mut env, &rules) else {
+        let Ok(rules) = env.get_string(&rules) else {
+            clear_jni_exception(&env);
             return false;
         };
-        let engine = (!rules.is_empty()).then(|| compile(rules));
-        let Ok(mut stored) = ENGINE.write() else {
-            return false;
-        };
+        let rules: String = rules.into();
+        let engine = (!rules.is_empty()).then(|| Arc::new(compile(rules)));
+        let mut stored = ENGINE.write().unwrap_or_else(PoisonError::into_inner);
         *stored = engine;
         true
     })
@@ -77,7 +75,12 @@ pub extern "system" fn Java_app_komikita_core_nativecore_NativeAdBlockEngine_nat
     strict: jboolean,
 ) -> jboolean {
     jni_boolean(|| {
-        read_string(&mut env, &rules).is_some_and(|rules| validate(&rules, strict != JNI_FALSE))
+        let Ok(rules) = env.get_string(&rules) else {
+            clear_jni_exception(&env);
+            return false;
+        };
+        let rules: Cow<'_, str> = (&rules).into();
+        validate(&rules, strict != JNI_FALSE)
     })
 }
 
@@ -93,22 +96,37 @@ pub extern "system" fn Java_app_komikita_core_nativecore_NativeAdBlockEngine_nat
     method: JString<'_>,
 ) -> jboolean {
     jni_boolean(|| {
-        let (Some(url), Some(source_url), Some(resource_type), Some(method)) = (
-            read_string(&mut env, &url),
-            read_string(&mut env, &source_url),
-            read_string(&mut env, &resource_type),
-            read_string(&mut env, &method),
-        ) else {
+        let engine = ENGINE
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(engine) = engine else {
             return false;
         };
+        let Ok(url) = env.get_string(&url) else {
+            clear_jni_exception(&env);
+            return false;
+        };
+        let Ok(source_url) = env.get_string(&source_url) else {
+            clear_jni_exception(&env);
+            return false;
+        };
+        let Ok(resource_type) = env.get_string(&resource_type) else {
+            clear_jni_exception(&env);
+            return false;
+        };
+        let Ok(method) = env.get_string(&method) else {
+            clear_jni_exception(&env);
+            return false;
+        };
+        let url: Cow<'_, str> = (&url).into();
+        let source_url: Cow<'_, str> = (&source_url).into();
+        let resource_type: Cow<'_, str> = (&resource_type).into();
+        let method: Cow<'_, str> = (&method).into();
         let Ok(request) = Request::new(&url, &source_url, &resource_type, &method) else {
             return false;
         };
-        ENGINE.read().is_ok_and(|engine| {
-            engine
-                .as_ref()
-                .is_some_and(|engine| engine.check_network_request(&request).should_block())
-        })
+        engine.check_network_request(&request).should_block()
     })
 }
 

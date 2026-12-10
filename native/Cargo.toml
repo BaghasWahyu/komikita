@@ -2,7 +2,7 @@
 name = "komikita-native"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.98"
 license = "Apache-2.0"
 publish = false
 
@@ -15,10 +15,13 @@ adblock = { version = "=0.13.5", default-features = false, features = ["embedded
 jni = "=0.21.1"
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = true
 codegen-units = 1
 strip = "symbols"
+
+[profile.release.package."*"]
+opt-level = "z"
 
 [lints.rust]
 unsafe_code = "warn"

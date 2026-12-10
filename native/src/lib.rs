@@ -5,7 +5,7 @@ pub mod vector_search;
 use jni::{
     JNIEnv,
     objects::{JClass, JDoubleArray},
-    sys::jint,
+    sys::{jint, jsize},
 };
 use std::collections::TryReserveError;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -16,11 +16,15 @@ const STACK_BITSET_LIMIT: usize = STACK_BITSET_WORDS * 64;
 const MAX_HEAP_BITSET_WORDS: usize = 65_536; // up to chapter 4,194,303 (512 KiB max)
 const JNI_STACK_BUFFER: usize = 1_024;
 
+pub(crate) fn clear_jni_exception(env: &JNIEnv<'_>) {
+    let _ = env.exception_clear();
+}
+
 #[inline]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn to_positive_chapter(number: f64) -> Option<usize> {
+fn to_positive_chapter(number: f64) -> Option<u32> {
     if (1.0..=f64::from(i32::MAX)).contains(&number) {
-        Some(number as i32 as usize)
+        Some(number as i32 as u32)
     } else {
         None
     }
@@ -45,9 +49,8 @@ fn missing_from_bitset(words: &[u64]) -> i32 {
 
 #[cold]
 #[inline(never)]
-fn grow_bitset(
+fn grow_heap_bitset(
     bits: &mut Vec<u64>,
-    stack_bits: &[u64; STACK_BITSET_WORDS],
     word_index: usize,
     max_allowed_words: usize,
 ) -> Result<bool, TryReserveError> {
@@ -55,17 +58,133 @@ fn grow_bitset(
     if needed > max_allowed_words {
         return Ok(false);
     }
-    let new_len = if bits.is_empty() {
-        needed.max(STACK_BITSET_WORDS)
-    } else {
-        needed.next_power_of_two().min(max_allowed_words)
-    };
+    let new_len = needed.next_power_of_two().min(max_allowed_words);
     bits.try_reserve(new_len - bits.len())?;
-    if bits.is_empty() {
-        bits.extend_from_slice(stack_bits);
-    }
     bits.resize(new_len, 0_u64);
     Ok(true)
+}
+
+#[cold]
+#[inline(never)]
+fn bitset_to_sparse(words: &[u64], remaining_hint: usize) -> Result<Vec<u32>, TryReserveError> {
+    let existing: usize = words.iter().map(|word| word.count_ones() as usize).sum();
+    let mut chapters = Vec::new();
+    chapters.try_reserve_exact(existing.saturating_add(remaining_hint))?;
+    for (word_idx, &word) in words.iter().enumerate() {
+        let mut remaining = word;
+        let base = u32::try_from(word_idx << 6).unwrap_or(u32::MAX);
+        while remaining != 0 {
+            chapters.push(base + remaining.trailing_zeros());
+            remaining &= remaining - 1;
+        }
+    }
+    Ok(chapters)
+}
+
+// The stack variant is intentionally unboxed so typical manga avoid heap allocation.
+#[allow(clippy::large_enum_variant)]
+enum ChapterStorage {
+    Stack([u64; STACK_BITSET_WORDS]),
+    Heap(Vec<u64>),
+    Sparse(Vec<u32>),
+}
+
+struct ChapterCounter {
+    storage: ChapterStorage,
+    max_allowed_words: usize,
+}
+
+impl ChapterCounter {
+    fn new(expected_len: usize) -> Self {
+        Self {
+            storage: ChapterStorage::Stack([0_u64; STACK_BITSET_WORDS]),
+            max_allowed_words: expected_len
+                .saturating_mul(2)
+                .clamp(STACK_BITSET_WORDS, MAX_HEAP_BITSET_WORDS),
+        }
+    }
+
+    fn push_slice(&mut self, numbers: &[f64]) -> Result<(), TryReserveError> {
+        let mut remaining = numbers;
+        loop {
+            match &mut self.storage {
+                ChapterStorage::Stack(stack_bits) => {
+                    let mut overflow = None;
+                    for (index, &number) in remaining.iter().enumerate() {
+                        if let Some(chapter) = to_positive_chapter(number) {
+                            let ch = chapter as usize;
+                            if ch < STACK_BITSET_LIMIT {
+                                stack_bits[ch >> 6] |= 1_u64 << (ch & 63);
+                            } else {
+                                overflow = Some((index, ch >> 6));
+                                break;
+                            }
+                        }
+                    }
+                    let Some((index, word_index)) = overflow else {
+                        return Ok(());
+                    };
+                    let tail = &remaining[index..];
+                    if word_index < self.max_allowed_words {
+                        let new_len = (word_index + 1).max(STACK_BITSET_WORDS);
+                        let mut bits = Vec::new();
+                        bits.try_reserve(new_len)?;
+                        bits.extend_from_slice(stack_bits);
+                        bits.resize(new_len, 0_u64);
+                        self.storage = ChapterStorage::Heap(bits);
+                    } else {
+                        let chapters = bitset_to_sparse(stack_bits, tail.len())?;
+                        self.storage = ChapterStorage::Sparse(chapters);
+                    }
+                    remaining = tail;
+                }
+                ChapterStorage::Heap(bits) => {
+                    let mut overflow = None;
+                    for (index, &number) in remaining.iter().enumerate() {
+                        if let Some(chapter) = to_positive_chapter(number) {
+                            let word_index = (chapter as usize) >> 6;
+                            if word_index >= bits.len()
+                                && !grow_heap_bitset(bits, word_index, self.max_allowed_words)?
+                            {
+                                overflow = Some(index);
+                                break;
+                            }
+                            bits[word_index] |= 1_u64 << (chapter & 63);
+                        }
+                    }
+                    let Some(index) = overflow else {
+                        return Ok(());
+                    };
+                    let tail = &remaining[index..];
+                    let chapters = bitset_to_sparse(bits, tail.len())?;
+                    self.storage = ChapterStorage::Sparse(chapters);
+                    remaining = tail;
+                }
+                ChapterStorage::Sparse(chapters) => {
+                    chapters.try_reserve(remaining.len())?;
+                    chapters.extend(remaining.iter().copied().filter_map(to_positive_chapter));
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> i32 {
+        match self.storage {
+            ChapterStorage::Stack(words) => missing_from_bitset(&words),
+            ChapterStorage::Heap(words) => missing_from_bitset(&words),
+            ChapterStorage::Sparse(mut chapters) => {
+                if chapters.is_empty() {
+                    return 0;
+                }
+                chapters.sort_unstable();
+                chapters.dedup();
+                let max_chapter = i32::try_from(*chapters.last().unwrap_or(&0)).unwrap_or(i32::MAX);
+                let unique = i32::try_from(chapters.len()).unwrap_or(i32::MAX);
+                max_chapter - unique
+            }
+        }
+    }
 }
 
 /// Counts gaps between non-negative chapter numbers, starting at chapter one.
@@ -83,64 +202,10 @@ fn try_missing_chapters_count(numbers: &[f64]) -> Result<i32, TryReserveError> {
     if numbers.is_empty() {
         return Ok(0);
     }
-
     // Missing chapters from 1..=max form a telescoping sum: max - distinct_positive_count.
-    // Single-pass optimistic stack bitset for typical manga (chapters 1..=4,095).
-    let mut stack_bits = [0_u64; STACK_BITSET_WORDS];
-    let mut overflow_index = None;
-
-    for (index, &number) in numbers.iter().enumerate() {
-        if let Some(chapter) = to_positive_chapter(number) {
-            if chapter < STACK_BITSET_LIMIT {
-                stack_bits[chapter >> 6] |= 1_u64 << (chapter & 63);
-            } else {
-                overflow_index = Some(index);
-                break;
-            }
-        }
-    }
-
-    let Some(overflow_start) = overflow_index else {
-        return Ok(missing_from_bitset(&stack_bits));
-    };
-
-    // Continue in a single pass with a bounded heap bitset while chapters remain dense.
-    let max_allowed_words = numbers
-        .len()
-        .saturating_mul(2)
-        .clamp(STACK_BITSET_WORDS, MAX_HEAP_BITSET_WORDS);
-    let mut bits: Vec<u64> = Vec::new();
-    let mut sparse = false;
-
-    for &number in &numbers[overflow_start..] {
-        if let Some(chapter) = to_positive_chapter(number) {
-            let word_index = chapter >> 6;
-            if word_index >= bits.len()
-                && !grow_bitset(&mut bits, &stack_bits, word_index, max_allowed_words)?
-            {
-                sparse = true;
-                break;
-            }
-            bits[word_index] |= 1_u64 << (chapter & 63);
-        }
-    }
-
-    if !sparse {
-        return Ok(missing_from_bitset(&bits));
-    }
-
-    // Sparse fallback for extreme chapter numbers (e.g. a few entries near i32::MAX).
-    let mut chapters = Vec::new();
-    chapters.try_reserve_exact(numbers.len())?;
-    chapters.extend(numbers.iter().copied().filter_map(to_positive_chapter));
-    if chapters.is_empty() {
-        return Ok(0);
-    }
-    chapters.sort_unstable();
-    chapters.dedup();
-    let max_chapter = i32::try_from(*chapters.last().unwrap_or(&0)).unwrap_or(i32::MAX);
-    let unique = i32::try_from(chapters.len()).unwrap_or(i32::MAX);
-    Ok(max_chapter - unique)
+    let mut counter = ChapterCounter::new(numbers.len());
+    counter.push_slice(numbers)?;
+    Ok(counter.finish())
 }
 
 // SAFETY: This unique symbol is called only by the matching JVM static native method.
@@ -157,6 +222,7 @@ pub extern "system" fn Java_app_komikita_core_nativecore_NativeChapterEngine_nat
             return -1;
         }
         let Ok(length) = env.get_array_length(&numbers) else {
+            clear_jni_exception(&env);
             return -1;
         };
         let Ok(length) = usize::try_from(length) else {
@@ -166,26 +232,28 @@ pub extern "system" fn Java_app_komikita_core_nativecore_NativeChapterEngine_nat
         if length > MAX_NATIVE_CHAPTERS {
             return -1;
         }
-        if length <= JNI_STACK_BUFFER {
-            let mut values = [0.0_f64; JNI_STACK_BUFFER];
-            let slice = &mut values[..length];
-            if env.get_double_array_region(&numbers, 0, slice).is_err() {
+        if length == 0 {
+            return 0;
+        }
+        let mut counter = ChapterCounter::new(length);
+        let mut chunk = [0.0_f64; JNI_STACK_BUFFER];
+        let mut offset = 0;
+        while offset < length {
+            let count = (length - offset).min(JNI_STACK_BUFFER);
+            let slice = &mut chunk[..count];
+            let Ok(start) = jsize::try_from(offset) else {
+                return -1;
+            };
+            if env.get_double_array_region(&numbers, start, slice).is_err() {
+                clear_jni_exception(&env);
                 return -1;
             }
-            return try_missing_chapters_count(slice).unwrap_or(-1);
+            if counter.push_slice(slice).is_err() {
+                return -1;
+            }
+            offset += count;
         }
-        let mut values = Vec::new();
-        if values.try_reserve_exact(length).is_err() {
-            return -1;
-        }
-        values.resize(length, 0.0);
-        if env
-            .get_double_array_region(&numbers, 0, &mut values)
-            .is_err()
-        {
-            return -1;
-        }
-        try_missing_chapters_count(&values).unwrap_or(-1)
+        counter.finish()
     }))
     .unwrap_or(-1)
 }
@@ -279,6 +347,22 @@ mod tests {
             let expected = unique.last().copied().unwrap_or(0)
                 - i32::try_from(unique.iter().filter(|n| **n > 0).count()).unwrap();
             assert_eq!(missing_chapters_count(&numbers), expected);
+        }
+    }
+
+    #[test]
+    fn chunked_counter_matches_single_slice_across_transitions() {
+        let mut mixed: Vec<f64> = (1..=6_000).map(|i| f64::from(i * 2)).collect();
+        mixed.push(f64::from(i32::MAX));
+        mixed.push(3.5);
+
+        let expected = missing_chapters_count(&mixed);
+        for chunk_size in [1_usize, 17, 1_024] {
+            let mut counter = super::ChapterCounter::new(mixed.len());
+            for chunk in mixed.chunks(chunk_size) {
+                counter.push_slice(chunk).unwrap();
+            }
+            assert_eq!(counter.finish(), expected, "chunk_size={chunk_size}");
         }
     }
 }
