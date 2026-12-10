@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.manga.components.BaseMangaListItem
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.collectLatest
@@ -26,8 +27,12 @@ import mihon.core.navigation.MangaRoute
 import mihon.core.navigation.MigrationConfigRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.rounded.FlipToBack
+import mihon.icons.materialsymbols.rounded.SelectAll
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.action_select_all
+import tachiyomi.i18n.action_select_inverse
 import tachiyomi.i18n.empty_screen
 import tachiyomi.i18n.internal_error
 import tachiyomi.i18n.migrationConfigScreen_continueButtonText
@@ -69,6 +74,24 @@ fun MigrateMangaScreen(sourceId: Long) {
                         viewModel.clearSelection()
                     } else {
                         navigator.pop()
+                    }
+                },
+                actions = {
+                    if (!state.isEmpty) {
+                        AppBarActions(
+                            actions = listOf(
+                                AppBar.Action(
+                                    title = stringResource(MR.strings.action_select_all),
+                                    icon = MaterialSymbols.Rounded.SelectAll,
+                                    onClick = viewModel::selectAll,
+                                ),
+                                AppBar.Action(
+                                    title = stringResource(MR.strings.action_select_inverse),
+                                    icon = MaterialSymbols.Rounded.FlipToBack,
+                                    onClick = viewModel::invertSelection,
+                                ),
+                            ),
+                        )
                     }
                 },
                 scrollBehavior = scrollBehavior,

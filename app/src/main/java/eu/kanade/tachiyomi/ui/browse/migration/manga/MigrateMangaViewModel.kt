@@ -86,6 +86,21 @@ class MigrateMangaViewModel(
         selection.update { emptySet() }
     }
 
+    fun selectAll() {
+        selection.update {
+            state.value.titles.map { it.id }.toSet()
+        }
+    }
+
+    fun invertSelection() {
+        selection.update { selection ->
+            state.value.titles
+                .map { it.id }
+                .filterNot { it in selection }
+                .toSet()
+        }
+    }
+
     @Immutable
     data class State(
         val source: Source? = null,
