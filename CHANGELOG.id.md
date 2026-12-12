@@ -4,6 +4,7 @@
 
 ## Belum dirilis
 
+- Saat membaca online, halaman di sekitar posisi baca ikut dimuat selama gambar lain diunduh. Halaman yang Anda tuju mendapat prioritas.
 - Gabungkan Mihon upstream hingga `ede052af1`, memperbarui WebGPU viewer ke versi 57 dengan pengaturan rendering cepat, tampilan tiles akhir, serta upscaler/downscaler khusus. Pertahankan dependensi XML KomiKita yang lebih baru dan impor resource langsung.
 - Lindungi kategori tersembunyi dengan biometrik atau kredensial perangkat Android, dengan penguncian otomatis di latar belakang dan perlindungan akses langsung ke pembaca.
 - Kecualikan judul tersembunyi dari Lanjutkan membaca, riwayat, pembaruan, notifikasi, widget, dan rekap membaca, termasuk judul yang juga berada di kategori terlihat.

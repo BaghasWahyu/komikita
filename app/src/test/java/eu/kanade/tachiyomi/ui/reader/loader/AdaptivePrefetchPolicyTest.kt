@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 class AdaptivePrefetchPolicyTest {
 
     @Test
-    fun `scales prefetch window and chunk concurrency with EWMA reading speed`() {
+    fun `scales prefetch window and parallelism with EWMA reading speed`() {
         var nowNanos = 1_000_000_000L
         val policy = AdaptivePrefetchPolicy { nowNanos }
 
@@ -16,7 +16,8 @@ class AdaptivePrefetchPolicyTest {
         val initial = policy.onPageSelected(5)
         initial.retainWindow shouldBe (2..13)
         initial.direction shouldBe 1
-        initial.chunkEndSize shouldBe 5
+        initial.parallelism shouldBe 5
+        initial.keepPageCount shouldBe 6
 
         // Rapid scrolling (~4 pages/sec) expands ahead window toward MAX_RETAIN_AHEAD and bumps concurrency.
         var fastPlan = initial
@@ -26,14 +27,16 @@ class AdaptivePrefetchPolicyTest {
         }
         fastPlan.direction shouldBe 1
         (fastPlan.retainWindow.last - 12) shouldBeGreaterThan AdaptivePrefetchPolicy.BASE_RETAIN_AHEAD
-        fastPlan.chunkEndSize shouldBe 6
+        fastPlan.parallelism shouldBe 6
+        fastPlan.keepPageCount shouldBe 10
 
         // Large slider jump resets velocity back to baseline.
         nowNanos += 100_000_000L
         val afterJump = policy.onPageSelected(40)
         afterJump.retainWindow shouldBe (37..48)
         afterJump.direction shouldBe 1
-        afterJump.chunkEndSize shouldBe 5
+        afterJump.parallelism shouldBe 5
+        afterJump.keepPageCount shouldBe 6
     }
 
     @Test
@@ -54,14 +57,15 @@ class AdaptivePrefetchPolicyTest {
     }
 
     @Test
-    fun `reduces chunk concurrency during slow reading`() {
+    fun `reduces parallelism during slow reading`() {
         var nowNanos = 1_000_000_000L
         val policy = AdaptivePrefetchPolicy { nowNanos }
         policy.onPageSelected(0)
 
         nowNanos += 10_000_000_000L // 0.1 pages/sec
         val slow = policy.onPageSelected(1)
-        slow.chunkEndSize shouldBe 3
+        slow.parallelism shouldBe 3
+        slow.keepPageCount shouldBe 6
         slow.retainWindow shouldBe (-2..9)
     }
 }

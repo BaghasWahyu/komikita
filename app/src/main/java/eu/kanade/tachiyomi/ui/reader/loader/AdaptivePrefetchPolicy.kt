@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /**
  * Velocity-aware prefetch controller using an Exponentially Weighted Moving Average (EWMA)
- * of page-turn speed to adapt retention windows, chunk concurrency, and prefetch direction.
+ * of page-turn speed to adapt retention windows, parallelism, and prefetch direction.
  */
 internal class AdaptivePrefetchPolicy(
     private val nanoTimeProvider: () -> Long = System::nanoTime,
@@ -13,8 +13,8 @@ internal class AdaptivePrefetchPolicy(
     internal data class Plan(
         val retainWindow: IntRange,
         val direction: Int,
-        val chunkEndSize: Int,
-        val keepChunksCount: Int,
+        val parallelism: Int,
+        val keepPageCount: Int,
     )
 
     private var lastIndex: Int = -1
@@ -94,12 +94,12 @@ internal class AdaptivePrefetchPolicy(
                 (BASE_RETAIN_AHEAD + t * (MAX_RETAIN_AHEAD - BASE_RETAIN_AHEAD)).roundToInt()
             }
         }
-        val chunkEndSize = when {
-            speed >= FAST_SPEED_THRESHOLD -> FAST_CHUNK_END_SIZE
-            speed <= VERY_SLOW_SPEED_THRESHOLD && speed > 0.0 -> SLOW_CHUNK_END_SIZE
-            else -> DEFAULT_CHUNK_END_SIZE
+        val parallelism = when {
+            speed >= FAST_SPEED_THRESHOLD -> MAX_PARALLELISM
+            speed <= VERY_SLOW_SPEED_THRESHOLD && speed > 0.0 -> SLOW_PARALLELISM
+            else -> DEFAULT_PARALLELISM
         }
-        val keepChunksCount = if (speed >= FAST_SPEED_THRESHOLD) FAST_KEEP_CHUNKS else DEFAULT_KEEP_CHUNKS
+        val keepPageCount = if (speed >= FAST_SPEED_THRESHOLD) FAST_KEEP_PAGES else DEFAULT_KEEP_PAGES
         val window = if (direction >= 0) {
             (index - BASE_RETAIN_BEHIND)..(index + retainAhead)
         } else {
@@ -108,8 +108,8 @@ internal class AdaptivePrefetchPolicy(
         return Plan(
             retainWindow = window,
             direction = direction,
-            chunkEndSize = chunkEndSize,
-            keepChunksCount = keepChunksCount,
+            parallelism = parallelism,
+            keepPageCount = keepPageCount,
         )
     }
 
@@ -127,11 +127,11 @@ internal class AdaptivePrefetchPolicy(
         internal const val BASE_RETAIN_AHEAD = 8
         internal const val MAX_RETAIN_AHEAD = 16
 
-        private const val SLOW_CHUNK_END_SIZE = 3
-        private const val DEFAULT_CHUNK_END_SIZE = 5
-        private const val FAST_CHUNK_END_SIZE = 6
+        private const val SLOW_PARALLELISM = 3
+        private const val DEFAULT_PARALLELISM = 5
+        internal const val MAX_PARALLELISM = 6
 
-        private const val DEFAULT_KEEP_CHUNKS = 3
-        private const val FAST_KEEP_CHUNKS = 4
+        private const val DEFAULT_KEEP_PAGES = 6
+        private const val FAST_KEEP_PAGES = 10
     }
 }
