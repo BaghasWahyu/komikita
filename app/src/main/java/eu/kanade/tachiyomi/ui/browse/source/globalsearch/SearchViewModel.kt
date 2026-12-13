@@ -167,13 +167,15 @@ abstract class SearchViewModel(
         this.lastSourceFilter = sourceFilter
 
         searchJob?.cancel()
+        state.update { it.copy(resultsQuery = null) }
 
         searchJob = viewModelScope.launch(Dispatchers.IO) {
             var reuseResults = sameQuery
             hiddenSourceIds.collectLatest { hidden ->
                 val sources = getSelectedSources().filterNot { it.id in hidden }
                 val existingResults = if (reuseResults) state.value.items else emptyMap()
-                updateItems(sources.associateWith { existingResults[it] ?: SearchItemResult.Loading })
+                val items = sources.associateWith { existingResults[it] ?: SearchItemResult.Loading }
+                state.update { it.copy(resultsQuery = query, items = items.sorted()) }
                 reuseResults = true
                 searchSources(sources, query)
             }
@@ -211,14 +213,6 @@ abstract class SearchViewModel(
         }.awaitAll()
     }
 
-    private fun updateItems(items: Map<Source, SearchItemResult>) {
-        state.update {
-            it.copy(
-                items = items.sorted(),
-            )
-        }
-    }
-
     private fun updateItem(source: Source, result: SearchItemResult) {
         state.update { currentState ->
             val key = currentState.items.keys.find { it.id == source.id } ?: return@update currentState
@@ -250,14 +244,18 @@ abstract class SearchViewModel(
     data class State(
         val from: Manga? = null,
         val searchQuery: String? = null,
+        val resultsQuery: String? = null,
         val sourceFilter: SourceFilter = SourceFilter.PinnedOnly,
         val onlyShowHasResults: Boolean = false,
         val items: Map<Source, SearchItemResult> = mapOf(),
         val dialog: Dialog? = null,
     ) {
-        val progress: Int = items.count { it.value !is SearchItemResult.Loading }
-        val total: Int = items.size
-        val filteredItems = items.filter { (_, result) -> result.isVisible(onlyShowHasResults) }
+        private val hasCurrentResults = resultsQuery != null && resultsQuery == searchQuery
+        private val currentItems = if (hasCurrentResults) items else emptyMap()
+        val progress: Int = currentItems.count { it.value !is SearchItemResult.Loading }
+        val total: Int = currentItems.size
+        val filteredItems = currentItems.filter { (_, result) -> result.isVisible(onlyShowHasResults) }
+        val showEmptyResults = hasCurrentResults && progress == total && filteredItems.isEmpty()
     }
 
     sealed interface Dialog {

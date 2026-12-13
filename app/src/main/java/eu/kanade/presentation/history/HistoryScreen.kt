@@ -1,8 +1,10 @@
 package eu.kanade.presentation.history
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -87,7 +89,7 @@ fun HistoryScreen(
 
     Scaffold(
         topBar = { scrollBehavior ->
-            Column {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
                 SearchToolbar(
                     titleContent = { AppBarTitle(stringResource(MR.strings.history)) },
                     searchQuery = state.searchQuery,

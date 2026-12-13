@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -151,7 +152,9 @@ fun ReaderAppBars(
                                 contentAlignment = Alignment.BottomCenter,
                             ) {
                                 ChapterNavigator(
-                                    modifier = Modifier.fillMaxHeight(verticalNavigatorHeight),
+                                    modifier = Modifier
+                                        .heightIn(min = 112.dp)
+                                        .fillMaxHeight(verticalNavigatorHeight),
                                     type = chapterNavigatorType,
                                     onNextChapter = onNextChapter,
                                     enabledNext = enabledNext,

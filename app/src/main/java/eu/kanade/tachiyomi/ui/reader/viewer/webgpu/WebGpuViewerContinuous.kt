@@ -103,8 +103,10 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
      * reveal the page above would otherwise walk progress back past pages still on screen.
      */
     private fun select(imagePage: ImagePage) {
-        val page = readerPageFor(imagePage) ?: return
-        scope.launch { activity.onPageSelected(page) }
+        val page = readerPageFor(imagePage)
+        val isTransition = imagePage is TransitionPage
+        if (page == null && !isTransition) return
+        scope.launch { activity.onPageSelected(page, isTransition = isTransition) }
     }
 
     private fun readerPageFor(imagePage: ImagePage): ReaderPage? {

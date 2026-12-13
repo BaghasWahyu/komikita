@@ -6,6 +6,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.navigation3.runtime.NavKey
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.PreferenceKey
 import eu.kanade.presentation.more.settings.PreferenceScaffold
 import mihon.core.navigation.LocalBackButtonVisibility
 import mihon.core.navigation.LocalNavigator
@@ -40,10 +41,6 @@ interface SearchableSettings : NavKey {
     }
 
     companion object {
-        // HACK: for the background blipping thingy.
-        // The title of the target PreferenceItem
-        // Set before showing the destination screen and reset after
-        // See BasePreferenceWidget.highlightBackground
-        var highlightKey: String? = null
+        internal var highlightKey: PreferenceKey? = null
     }
 }

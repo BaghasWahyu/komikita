@@ -4,6 +4,17 @@
 
 ## Belum dirilis
 
+- Jaga agar menu pembaca dan penggeser halaman tetap terlihat saat layar mendatar, termasuk saat kontrol gulir otomatis aktif.
+- Perjelas pilihan mode baca, rotasi, tombol Terapkan, dan menu tekan lama pada layar sempit atau saat huruf diperbesar.
+- Cegah nomor halaman menutupi judul bab berikutnya saat berpindah bab.
+- Jelaskan cara menambahkan sumber tujuan jika daftar migrasi kosong. Tombol Lanjutkan muncul setelah sumber dipilih.
+- Sembunyikan hasil lama saat kata kunci berubah dan tampilkan pesan di atas papan ketik jika tidak ada hasil yang cocok dengan filter pencarian.
+- Perjelas progres membaca pada tema Monokrom dan pertahankan gaya grid saat ikon grid yang aktif diketuk lagi.
+- Beri ruang untuk nama bab di Pembaruan saat huruf diperbesar dan terjemahkan pengaturan gulir otomatis serta tombol volume.
+- Bab yang disembunyikan oleh filter tidak lagi dilaporkan hilang. Kedua ikon filter di tablet kini menunjukkan status yang sama.
+- Judul komik tetap terlihat di grid kompak yang sempit dan durasi baca tampil lengkap saat huruf diperbesar.
+- Perjelas tulisan pada tombol Di pustaka dan cegah teks daftar menumpuk di belakang judul Aktivitas dan Pengaturan saat digulir.
+- Buka pengaturan yang tepat saat beberapa hasil pencarian bernama sama dan terjemahkan pilihan format waktu ke bahasa Indonesia.
 - Saat membaca online, halaman di sekitar posisi baca ikut dimuat selama gambar lain diunduh. Halaman yang Anda tuju mendapat prioritas.
 - Gabungkan Mihon upstream hingga `ede052af1`, memperbarui WebGPU viewer ke versi 57 dengan pengaturan rendering cepat, tampilan tiles akhir, serta upscaler/downscaler khusus. Pertahankan dependensi XML KomiKita yang lebih baru dan impor resource langsung.
 - Lindungi kategori tersembunyi dengan biometrik atau kredensial perangkat Android, dengan penguncian otomatis di latar belakang dan perlindungan akses langsung ke pembaca.

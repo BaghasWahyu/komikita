@@ -1,6 +1,9 @@
 package eu.kanade.presentation.browse
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -16,7 +19,12 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.no_results_found
+import tachiyomi.i18n.source_empty_screen
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.screens.LoadingScreen
 
 @Composable
 fun GlobalSearchScreen(
@@ -50,7 +58,7 @@ fun GlobalSearchScreen(
         },
     ) { paddingValues ->
         GlobalSearchContent(
-            items = state.filteredItems,
+            state = state,
             contentPadding = paddingValues,
             getManga = getManga,
             onClickSource = onClickSource,
@@ -62,7 +70,7 @@ fun GlobalSearchScreen(
 
 @Composable
 internal fun GlobalSearchContent(
-    items: Map<Source, SearchItemResult>,
+    state: SearchViewModel.State,
     contentPadding: PaddingValues,
     getManga: @Composable (Manga) -> State<Manga>,
     onClickSource: (Source) -> Unit,
@@ -70,10 +78,24 @@ internal fun GlobalSearchContent(
     onLongClickItem: (Manga) -> Unit,
     fromSourceId: Long? = null,
 ) {
+    val resultsModifier = Modifier.consumeWindowInsets(contentPadding).imePadding()
+    if (state.showEmptyResults) {
+        EmptyScreen(
+            stringRes = if (state.total == 0) MR.strings.source_empty_screen else MR.strings.no_results_found,
+            modifier = resultsModifier.padding(contentPadding),
+        )
+        return
+    }
+    if (state.filteredItems.isEmpty() && state.progress < state.total) {
+        LoadingScreen(resultsModifier.padding(contentPadding))
+        return
+    }
+
     LazyColumn(
+        modifier = resultsModifier,
         contentPadding = contentPadding,
     ) {
-        items.forEach { (source, result) ->
+        state.filteredItems.forEach { (source, result) ->
             item(key = source.id) {
                 GlobalSearchResultItem(
                     title = fromSourceId?.let {

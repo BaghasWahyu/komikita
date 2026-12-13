@@ -66,8 +66,11 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.label_migration
 import tachiyomi.i18n.migrationConfigScreen_availableHeader
 import tachiyomi.i18n.migrationConfigScreen_continueButtonText
+import tachiyomi.i18n.migrationConfigScreen_destinationTitle
+import tachiyomi.i18n.migrationConfigScreen_noSources
 import tachiyomi.i18n.migrationConfigScreen_selectAllLabel
 import tachiyomi.i18n.migrationConfigScreen_selectEnabledLabel
 import tachiyomi.i18n.migrationConfigScreen_selectNoneLabel
@@ -79,6 +82,7 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.SmallExtendedFloatingActionButton
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.glassBorder
 import tachiyomi.presentation.core.theme.glassCardColors
@@ -113,6 +117,7 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
     }
 
     val (selectedSources, availableSources) = state.sources.partition { it.isSelected }
+    val hasSelection = selectedSources.isNotEmpty()
     val showLanguage by remember(state) {
         derivedStateOf {
             state.sources.distinctBy { it.source.lang }.size > 1
@@ -123,10 +128,12 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
     Scaffold(
         topBar = {
             AppBar(
-                title = null,
+                title = stringResource(MR.strings.label_migration),
                 navigateUp = navigator::pop,
                 scrollBehavior = it,
                 actions = {
+                    if (state.sources.isEmpty()) return@AppBar
+
                     AppBarActions(
                         listOf(
                             AppBar.Action(
@@ -157,6 +164,8 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
             )
         },
         floatingActionButton = {
+            if (!hasSelection) return@Scaffold
+
             SmallExtendedFloatingActionButton(
                 text = { Text(text = stringResource(MR.strings.migrationConfigScreen_continueButtonText)) },
                 icon = {
@@ -170,6 +179,14 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
             )
         },
     ) { contentPadding ->
+        if (state.sources.isEmpty()) {
+            EmptyScreen(
+                stringRes = MR.strings.migrationConfigScreen_noSources,
+                modifier = Modifier.padding(contentPadding),
+            )
+            return@Scaffold
+        }
+
         val reorderableState = rememberReorderableLazyListState(lazyListState, contentPadding) { from, to ->
             val fromIndex = selectedSources.indexOfFirst { it.id == from.key }
             val toIndex = selectedSources.indexOfFirst { it.id == to.key }
@@ -189,10 +206,10 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
                     item("$headerPrefix-header") {
                         Text(
                             text = stringResource(
-                                resource = if (selectedSourceList) {
-                                    MR.strings.migrationConfigScreen_selectedHeader
-                                } else {
-                                    MR.strings.migrationConfigScreen_availableHeader
+                                resource = when {
+                                    selectedSourceList -> MR.strings.migrationConfigScreen_selectedHeader
+                                    hasSelection -> MR.strings.migrationConfigScreen_availableHeader
+                                    else -> MR.strings.migrationConfigScreen_destinationTitle
                                 },
                             ),
                             style = MaterialTheme.typography.bodyMedium,
@@ -221,7 +238,7 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
         }
     }
 
-    if (migrationSheetOpen) {
+    if (hasSelection && migrationSheetOpen) {
         MigrationConfigScreenSheet(
             preferences = viewModel.sourcePreferences,
             onDismissRequest = { migrationSheetOpen = false },

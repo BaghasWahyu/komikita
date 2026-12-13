@@ -1,6 +1,7 @@
 package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,7 +83,7 @@ fun UpdateScreen(
 
     Scaffold(
         topBar = { scrollBehavior ->
-            Column {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
                 UpdatesAppBar(
                     onCalendarClicked = { onCalendarClicked() },
                     onUpdateLibrary = { scope.launch { val _ = onUpdateLibrary() } },

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.presentation.components.UpIcon
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.PreferenceKey
 import kotlinx.coroutines.flow.collectLatest
 import mihon.core.navigation.LocalBackButtonVisibility
 import mihon.core.navigation.LocalNavigator
@@ -189,7 +190,7 @@ private fun SearchResult(
                                 .padding(horizontal = 24.dp, vertical = 14.dp),
                         ) {
                             Text(
-                                text = item.title,
+                                text = item.highlightKey.title,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
                                 fontWeight = FontWeight.Normal,
@@ -215,12 +216,11 @@ private fun search(index: List<SettingsData>, searchKey: String): List<SearchRes
         .flatMap { settingsData ->
             fun result(title: String, categoryTitle: String?) = SearchResultItem(
                 route = settingsData.route,
-                title = title,
                 breadcrumbs = getLocalizedBreadcrumb(
                     path = settingsData.title,
                     node = categoryTitle,
                 ),
-                highlightKey = title,
+                highlightKey = PreferenceKey(title, categoryTitle),
             )
 
             fun Preference.PreferenceItem<*, *>.matches(): Boolean {
@@ -297,7 +297,6 @@ private data class SettingsData(
 
 private data class SearchResultItem(
     val route: NavKey,
-    val title: String,
     val breadcrumbs: String,
-    val highlightKey: String,
+    val highlightKey: PreferenceKey,
 )

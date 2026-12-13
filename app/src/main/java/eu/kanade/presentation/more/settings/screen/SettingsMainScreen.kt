@@ -103,6 +103,7 @@ data object SettingsMainScreen : NavKey {
             topBar = { scrollBehavior ->
                 AppBar(
                     title = stringResource(MR.strings.label_settings),
+                    modifier = Modifier.background(containerColor),
                     navigateUp = {
                         navigator.popTo { it == SettingsMainScreen }
                         navigator.pop()

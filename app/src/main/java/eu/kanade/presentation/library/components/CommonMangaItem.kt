@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,10 +67,15 @@ private val ContinueReadingButtonIconSizeSmall = 16.dp
 
 private val ContinueReadingButtonListSpacing = 8.dp
 
+private val CompactButtonSize = 32.dp
+private val CompactButtonPadding = 4.dp
+private val CompactTitlePadding = 6.dp
+private val GridTitleFontSize = 12.sp
+
 private const val GRID_SELECTED_COVER_ALPHA = 0.76f
 
 /**
- * Layout of grid list item with title overlaying the cover.
+ * Compact grid item with the title below the cover when it cannot fit beside the resume button.
  * Accepts null [title] for a cover-only view.
  */
 @Composable
@@ -78,6 +86,7 @@ fun MangaCompactGridItem(
     isSelected: Boolean = false,
     title: String? = null,
     onClickContinueReading: (() -> Unit)? = null,
+    reserveContinueReadingSpace: Boolean = onClickContinueReading != null,
     coverAlpha: Float = 1f,
     coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
@@ -88,37 +97,66 @@ fun MangaCompactGridItem(
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
-        MangaGridCover(
-            cover = {
-                MangaCover.Book(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
-                    data = coverData,
-                )
-            },
-            badgesStart = coverBadgeStart,
-            badgesEnd = coverBadgeEnd,
-            content = {
-                if (title != null) {
-                    CoverTextOverlay(
-                        title = title,
-                        highlightQuery = highlightQuery,
-                        onClickContinueReading = onClickContinueReading,
-                    )
-                } else if (onClickContinueReading != null) {
-                    GridContinueReadingButton(
-                        onClick = onClickContinueReading,
+        val cover: @Composable (String?) -> Unit = { overlayTitle ->
+            MangaGridCover(
+                cover = {
+                    MangaCover.Book(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .fillMaxWidth(0.3f)
-                            .widthIn(min = 18.dp, max = 40.dp)
-                            .aspectRatio(1f),
+                            .fillMaxWidth()
+                            .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
+                        data = coverData,
                     )
+                },
+                badgesStart = coverBadgeStart,
+                badgesEnd = coverBadgeEnd,
+                content = {
+                    if (overlayTitle != null) {
+                        CoverTextOverlay(
+                            title = overlayTitle,
+                            highlightQuery = highlightQuery,
+                            onClickContinueReading = onClickContinueReading,
+                        )
+                    } else if (onClickContinueReading != null) {
+                        val buttonWidth = if (title == null) {
+                            Modifier.fillMaxWidth(0.3f).widthIn(min = 18.dp, max = 40.dp)
+                        } else {
+                            Modifier.width(CompactButtonSize)
+                        }
+                        GridContinueReadingButton(
+                            onClick = onClickContinueReading,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(CompactButtonPadding)
+                                .then(buttonWidth)
+                                .aspectRatio(1f),
+                        )
+                    }
+                },
+            )
+        }
+        if (title == null || !reserveContinueReadingSpace) {
+            cover(title)
+        } else {
+            BoxWithConstraints {
+                val buttonWidth = CompactButtonSize + CompactButtonPadding * 2
+                val titleWidth = maxWidth - buttonWidth - CompactTitlePadding * 2
+                val minTitleWidth = with(LocalDensity.current) { GridTitleFontSize.toDp() * 3 }
+                if (titleWidth < minTitleWidth) {
+                    Column {
+                        cover(null)
+                        GridItemTitle(
+                            modifier = Modifier.padding(top = 4.dp),
+                            title = title,
+                            highlightQuery = highlightQuery,
+                            style = MaterialTheme.typography.titleSmall,
+                            minLines = 1,
+                        )
+                    }
+                } else {
+                    cover(title)
                 }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -151,7 +189,7 @@ private fun BoxScope.CoverTextOverlay(
         GridItemTitle(
             modifier = Modifier
                 .weight(1f)
-                .padding(6.dp),
+                .padding(CompactTitlePadding),
             title = title,
             highlightQuery = highlightQuery,
             onDarkOverlay = true,
@@ -168,8 +206,8 @@ private fun BoxScope.CoverTextOverlay(
             GridContinueReadingButton(
                 onClick = onClickContinueReading,
                 modifier = Modifier
-                    .padding(4.dp)
-                    .size(32.dp),
+                    .padding(CompactButtonPadding)
+                    .size(CompactButtonSize),
             )
         }
     }
@@ -239,7 +277,7 @@ fun MangaComfortableGridItem(
                     text = subtitle,
                     modifier = Modifier.padding(horizontal = 2.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isSelected) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -306,7 +344,7 @@ private fun GridItemTitle(
     Text(
         modifier = modifier,
         text = displayTitle,
-        fontSize = 12.sp,
+        fontSize = GridTitleFontSize,
         lineHeight = 18.sp,
         minLines = minLines,
         maxLines = maxLines,

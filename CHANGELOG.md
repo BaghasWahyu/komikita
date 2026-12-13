@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+- Keep the reader menu and page slider visible in landscape, even with auto scroll controls enabled.
+- Keep reading modes, rotation options, the Apply button and long-press actions readable on narrow screens and with larger text.
+- Keep the page number from covering the next chapter title between chapters.
+- Explain when no migration destinations are available and show Continue only after a source is selected.
+- Hide old results when the search text changes and show a message above the keyboard when no results match the filters.
+- Keep reading progress visible in the Monochrome theme and preserve the grid style when tapping the active grid button.
+- Give chapter names more room in Updates with large text and translate the auto scroll and volume key settings into Indonesian.
+- Stop reporting filtered chapters as missing and show active filters consistently on tablets.
+- Keep comic titles visible in narrow compact grids and show the full reading time with larger text.
+- Improve contrast on the In library button and keep scrolling text out of the Activity and Settings headers.
+- Open the correct setting when search results share a name and translate time format options into Indonesian.
 - When reading online, load nearby pages while other images download and give the page you jump to priority.
 - Merge Mihon upstream through `f7f294511`, adding reader auto scroll, predictive back animations, Material 3 `ModalBottomSheet`, WebView user-agent/client-hints/third-party cookie fixes, unknown scanlator exclusion, and Kotlin 2.5.0 / Compose BOM 2026.12.00 / WebGPU viewer 60 updates.
 - Merge Mihon upstream through `0cbc0f171`, adding extension store icons, prioritizing the selected page and current chapter in online reader loading, and fixing list key, intent handling, and wheel picker crashes.

@@ -1,7 +1,9 @@
 package eu.kanade.presentation.reader.components
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -10,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
@@ -41,7 +44,7 @@ fun AutoScrollControls(
         .copy(alpha = if (isSystemInDarkTheme()) 0.9f else 0.95f)
     val buttonColor = IconButtonDefaults.filledIconButtonColors(containerColor = backgroundColor)
 
-    Column(modifier = modifier.padding(horizontal = horizontalPadding)) {
+    val buttons: @Composable () -> Unit = {
         FilledIconButton(onClick = onFaster, colors = buttonColor) {
             Icon(
                 imageVector = MaterialSymbols.Rounded.Add,
@@ -60,6 +63,12 @@ fun AutoScrollControls(
                 contentDescription = stringResource(MR.strings.action_auto_scroll_slower),
             )
         }
+    }
+    val controlsModifier = modifier.padding(horizontal = horizontalPadding)
+    if (LocalWindowInfo.current.containerDpSize.height < 480.dp) {
+        Row(modifier = controlsModifier, horizontalArrangement = Arrangement.Absolute.Left) { buttons() }
+    } else {
+        Column(modifier = controlsModifier) { buttons() }
     }
 }
 

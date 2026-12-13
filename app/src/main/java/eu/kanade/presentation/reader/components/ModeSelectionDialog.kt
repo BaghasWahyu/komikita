@@ -3,9 +3,11 @@ package eu.kanade.presentation.reader.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,37 +35,31 @@ fun ModeSelectionDialog(
     onUseDefault: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier = Modifier.padding(vertical = 16.dp)) {
-        Column {
+    Column(modifier = Modifier.padding(vertical = 16.dp)) {
+        Box(modifier = Modifier.weight(1f, fill = false)) {
             content()
+        }
 
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = SettingsItemsPaddings.Horizontal,
-                ),
-            ) {
-                onUseDefault?.let {
-                    OutlinedButton(onClick = it) {
-                        Text(text = stringResource(MR.strings.action_revert_to_default))
-                    }
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SettingsItemsPaddings.Horizontal),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+        ) {
+            if (onUseDefault != null) {
+                OutlinedButton(onClick = onUseDefault) {
+                    Text(text = stringResource(MR.strings.action_revert_to_default))
                 }
+            }
 
-                Spacer(modifier = Modifier.weight(1f))
-
-                FilledTonalButton(
-                    onClick = onApply,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = MaterialSymbols.Rounded.Check,
-                            contentDescription = null,
-                        )
-                        Text(text = stringResource(MR.strings.action_apply))
-                    }
-                }
+            FilledTonalButton(onClick = onApply) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Check,
+                    contentDescription = null,
+                )
+                Spacer(modifier = Modifier.width(MaterialTheme.padding.small))
+                Text(text = stringResource(MR.strings.action_apply))
             }
         }
     }

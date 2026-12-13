@@ -66,7 +66,6 @@ private fun RowScope.BaseStatsItem(
             style = titleStyle
                 .copy(fontWeight = FontWeight.Bold),
             textAlign = TextAlign.Center,
-            maxLines = 1,
         )
         Text(
             text = subtitle,

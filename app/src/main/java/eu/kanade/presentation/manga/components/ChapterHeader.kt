@@ -26,15 +26,16 @@ import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.active
 
 @Composable
 fun ChapterHeader(
     enabled: Boolean,
     chapterCount: Int?,
     missingChapterCount: Int,
+    hasFilters: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hasFilters: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -62,7 +63,7 @@ fun ChapterHeader(
                     imageVector = MaterialSymbols.Rounded.FilterList,
                     contentDescription = stringResource(MR.strings.action_filter),
                     tint = if (hasFilters) {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.active
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },

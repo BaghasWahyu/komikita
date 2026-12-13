@@ -30,6 +30,7 @@ fun PreferenceScreen(
 ) {
     val state = rememberLazyListState()
     val highlightKey = SearchableSettings.highlightKey
+    val topLevelTitle = highlightKey?.takeIf { it.groupTitle == null }?.title
     if (highlightKey != null) {
         LaunchedEffect(Unit) {
             val i = items.findHighlightedIndex(highlightKey)
@@ -56,14 +57,15 @@ fun PreferenceScreen(
                         Column {
                             PreferenceGroupHeader(
                                 title = preference.title,
-                                highlighted = preference.title == highlightKey,
+                                highlighted = preference.title == topLevelTitle,
                             )
                         }
                     }
+                    val childTitle = highlightKey?.takeIf { it.groupTitle == preference.title }?.title
                     items(preference.preferenceItems) { item ->
                         PreferenceItem(
                             item = item,
-                            highlightKey = highlightKey,
+                            highlightKey = childTitle,
                         )
                     }
                     item {
@@ -77,7 +79,7 @@ fun PreferenceScreen(
                 is Preference.PreferenceItem<*, *> -> item {
                     PreferenceItem(
                         item = preference,
-                        highlightKey = highlightKey,
+                        highlightKey = topLevelTitle,
                     )
                 }
             }
@@ -85,16 +87,16 @@ fun PreferenceScreen(
     }
 }
 
-private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
-    return flatMap {
-        if (it is Preference.PreferenceGroup) {
-            buildList<String?> {
-                add(it.title) // Header
-                addAll(it.preferenceItems.map { groupItem -> groupItem.title })
-                add(null) // Spacer
+internal fun List<Preference>.findHighlightedIndex(highlightKey: PreferenceKey): Int {
+    val keys = buildList<PreferenceKey?> {
+        for (preference in this@findHighlightedIndex) {
+            if (preference is Preference.PreferenceGroup && !preference.visible) continue
+            add(PreferenceKey(preference.title))
+            if (preference is Preference.PreferenceGroup) {
+                preference.preferenceItems.forEach { add(PreferenceKey(it.title, preference.title)) }
+                add(null) // Group spacer
             }
-        } else {
-            listOf(it.title)
         }
-    }.indexOfFirst { it == highlightKey }
+    }
+    return keys.indexOf(highlightKey)
 }

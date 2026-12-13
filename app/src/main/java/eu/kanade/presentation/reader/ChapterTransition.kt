@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
@@ -101,9 +102,11 @@ private fun TransitionText(
     fallbackLabel: String,
     chapterGap: Int,
 ) {
+    val compactHeight = LocalWindowInfo.current.containerDpSize.height < 480.dp
+    val spacing = if (compactHeight) 8.dp else 24.dp
     Column(
         modifier = Modifier
-            .widthIn(max = 460.dp)
+            .widthIn(max = if (compactHeight) 640.dp else 460.dp)
             .fillMaxWidth(),
     ) {
         if (topChapter != null) {
@@ -114,7 +117,7 @@ private fun TransitionText(
                 downloaded = topChapterDownloaded,
             )
 
-            Spacer(Modifier.height(VerticalSpacerSize))
+            Spacer(Modifier.height(spacing))
         } else {
             NoChapterNotification(
                 text = fallbackLabel,
@@ -130,7 +133,7 @@ private fun TransitionText(
                 )
             }
 
-            Spacer(Modifier.height(VerticalSpacerSize))
+            Spacer(Modifier.height(spacing))
 
             ChapterText(
                 header = bottomLabel,
@@ -278,7 +281,6 @@ private val CardColor: CardColors
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
 
-private val VerticalSpacerSize = 24.dp
 private const val DOWNLOADED_ICON_ID = "downloaded"
 
 private fun previewChapter(name: String, scanlator: String, chapterNumber: Double) = Chapter.create().copy(

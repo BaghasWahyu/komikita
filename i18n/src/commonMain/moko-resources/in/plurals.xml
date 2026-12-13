@@ -57,6 +57,12 @@
     <plurals name="pref_pages">
         <item quantity="other">%1$s halaman</item>
     </plurals>
+    <plurals name="auto_scroll_interval">
+        <item quantity="other">%1$d detik per layar</item>
+    </plurals>
+    <plurals name="auto_flip_interval">
+        <item quantity="other">%1$d detik per halaman</item>
+    </plurals>
     <plurals name="migrationListScreen.migrateDialog.migrateTitle">
         <item quantity="other">Migrasikan %1$d entri?</item>
     </plurals>

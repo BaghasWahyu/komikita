@@ -143,7 +143,7 @@ private fun LibraryViewToggle(
     }
     IconToggleButton(
         checked = selected,
-        onCheckedChange = { onClick() },
+        onCheckedChange = { checked -> if (checked) onClick() },
         modifier = Modifier
             .size(48.dp)
             .background(
@@ -210,6 +210,11 @@ private fun ContinueReadingCard(
 
 @Composable
 private fun ContinueReadingCardContent(manga: LibraryManga) {
+    val accentColor = if (LocalGlassUiEnabled.current) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        LocalContentColor.current
+    }
     Row(
         modifier = Modifier.padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -227,7 +232,7 @@ private fun ContinueReadingCardContent(manga: LibraryManga) {
             Text(
                 text = stringResource(MR.strings.komikita_continue_reading),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = accentColor,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
@@ -245,7 +250,7 @@ private fun ContinueReadingCardContent(manga: LibraryManga) {
             LinearProgressIndicator(
                 progress = { manga.readingProgress },
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary,
+                color = accentColor,
                 trackColor = LocalContentColor.current.copy(alpha = 0.14f),
             )
         }

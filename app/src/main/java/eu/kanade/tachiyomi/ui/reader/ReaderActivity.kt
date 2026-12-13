@@ -179,6 +179,7 @@ class ReaderActivity : BaseActivity() {
     private val windowInsetsController by lazy { WindowInsetsControllerCompat(window, window.decorView) }
 
     private var isLoadingViewer by mutableStateOf(false)
+    private var isOnChapterTransition by mutableStateOf(false)
 
     /**
      * Viewer used to display the pages (pager, webtoon, ...).
@@ -310,7 +311,7 @@ class ReaderActivity : BaseActivity() {
                     colorBlendMode = colorOverlayBlendMode,
                 )
 
-                if (!state.menuVisible && showPageNumber) {
+                if (!state.menuVisible && showPageNumber && !isOnChapterTransition) {
                     ReaderPageIndicator(
                         currentPage = state.currentPage,
                         totalPages = state.totalPages,
@@ -916,12 +917,10 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
-    /**
-     * Called from the viewer whenever a [page] is marked as active. It updates the values of the
-     * bottom menu and delegates the change to the presenter.
-     */
-    fun onPageSelected(page: ReaderPage) {
-        viewModel.onPageSelected(page)
+    /** A continuous viewer may report the last page read as it reaches a transition. */
+    fun onPageSelected(page: ReaderPage?, isTransition: Boolean = page == null) {
+        isOnChapterTransition = isTransition
+        if (page != null) viewModel.onPageSelected(page)
     }
 
     /**

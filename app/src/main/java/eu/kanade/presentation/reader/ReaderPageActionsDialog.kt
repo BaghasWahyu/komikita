@@ -1,8 +1,11 @@
 package eu.kanade.presentation.reader
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.ContentCopy
@@ -27,7 +29,6 @@ import tachiyomi.i18n.action_save
 import tachiyomi.i18n.action_share
 import tachiyomi.i18n.confirm_set_image_as_cover
 import tachiyomi.i18n.set_as_cover
-import tachiyomi.presentation.core.components.ActionButton
 import tachiyomi.presentation.core.components.material.AlertDialog
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -42,38 +43,35 @@ fun ReaderPageActionsDialog(
     var showSetCoverDialog by remember { mutableStateOf(false) }
 
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
-        Row(
-            modifier = Modifier.padding(vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = MaterialTheme.padding.small),
         ) {
-            ActionButton(
-                modifier = Modifier.weight(1f),
-                title = stringResource(MR.strings.set_as_cover),
-                icon = MaterialSymbols.Rounded.Photo,
+            DropdownMenuItem(
+                text = { Text(stringResource(MR.strings.set_as_cover)) },
+                leadingIcon = { Icon(MaterialSymbols.Rounded.Photo, contentDescription = null) },
                 onClick = { showSetCoverDialog = true },
             )
-            ActionButton(
-                modifier = Modifier.weight(1f),
-                title = stringResource(MR.strings.action_copy_to_clipboard),
-                icon = MaterialSymbols.Rounded.ContentCopy,
+            DropdownMenuItem(
+                text = { Text(stringResource(MR.strings.action_copy_to_clipboard)) },
+                leadingIcon = { Icon(MaterialSymbols.Rounded.ContentCopy, contentDescription = null) },
                 onClick = {
                     onShare(true)
                     onDismissRequest()
                 },
             )
-            ActionButton(
-                modifier = Modifier.weight(1f),
-                title = stringResource(MR.strings.action_share),
-                icon = MaterialSymbols.Rounded.Share,
+            DropdownMenuItem(
+                text = { Text(stringResource(MR.strings.action_share)) },
+                leadingIcon = { Icon(MaterialSymbols.Rounded.Share, contentDescription = null) },
                 onClick = {
                     onShare(false)
                     onDismissRequest()
                 },
             )
-            ActionButton(
-                modifier = Modifier.weight(1f),
-                title = stringResource(MR.strings.action_save),
-                icon = MaterialSymbols.Rounded.Save,
+            DropdownMenuItem(
+                text = { Text(stringResource(MR.strings.action_save)) },
+                leadingIcon = { Icon(MaterialSymbols.Rounded.Save, contentDescription = null) },
                 onClick = {
                     onSave()
                     onDismissRequest()

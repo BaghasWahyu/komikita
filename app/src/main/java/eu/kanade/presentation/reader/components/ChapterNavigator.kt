@@ -3,7 +3,9 @@ package eu.kanade.presentation.reader.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +60,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.roundToInt
 
 private const val PAGE_SCRUB_THROTTLE_MS = 48L
+private val ChapterButtonsHeight = 48.dp * 2
+private val MinStackedNavigatorHeight = 288.dp
 
 enum class ChapterNavigatorType {
     HORIZONTAL_LTR,
@@ -290,61 +294,74 @@ fun VerticalChapterNavigator(
     buttonColor: IconButtonColors,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .padding(vertical = mainAxisPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        FilledIconButton(
-            enabled = enabledPrevious,
-            onClick = onPreviousChapter,
-            colors = buttonColor,
-        ) {
+    val previous: @Composable () -> Unit = {
+        FilledIconButton(enabled = enabledPrevious, onClick = onPreviousChapter, colors = buttonColor) {
             Icon(
                 imageVector = MaterialSymbols.Rounded.SkipPrevious,
                 contentDescription = stringResource(MR.strings.action_previous_chapter),
                 modifier = Modifier.rotate(90f),
             )
         }
-
-        if (state != null) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(backgroundColor)
-                    .padding(vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(text = currentPage.toString())
-
-                VerticalSlider(
-                    state = state,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 8.dp),
-                    onValueChange = { onPageChange(it.roundToInt()) },
-                    onValueChangeFinished = onPageChangeFinished,
-                    interactionSource = interactionSource,
-                )
-
-                Text(text = totalPages.toString())
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-
-        FilledIconButton(
-            enabled = enabledNext,
-            onClick = onNextChapter,
-            colors = buttonColor,
-        ) {
+    }
+    val next: @Composable () -> Unit = {
+        FilledIconButton(enabled = enabledNext, onClick = onNextChapter, colors = buttonColor) {
             Icon(
                 imageVector = MaterialSymbols.Rounded.SkipNext,
                 contentDescription = stringResource(MR.strings.action_next_chapter),
                 modifier = Modifier.rotate(90f),
             )
+        }
+    }
+    val slider: @Composable (SliderState, Modifier) -> Unit = { sliderState, sliderModifier ->
+        VerticalSlider(
+            state = sliderState,
+            modifier = sliderModifier.padding(vertical = 8.dp),
+            onValueChange = { onPageChange(it.roundToInt()) },
+            onValueChangeFinished = onPageChangeFinished,
+            interactionSource = interactionSource,
+        )
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxHeight()) {
+        val spaceForPadding = (maxHeight - ChapterButtonsHeight).coerceAtLeast(0.dp)
+        val padding = mainAxisPadding.coerceAtMost(spaceForPadding / 2)
+        val content = Modifier.fillMaxHeight().padding(vertical = padding)
+        val surface = Modifier.clip(RoundedCornerShape(24.dp)).background(backgroundColor)
+        if (state != null && maxHeight - padding * 2 < MinStackedNavigatorHeight) {
+            Row(modifier = content) {
+                Row(modifier = surface.padding(horizontal = 8.dp)) {
+                    slider(state, Modifier.fillMaxHeight())
+                    Column(
+                        modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(text = currentPage.toString())
+                        Text(text = totalPages.toString())
+                    }
+                }
+                Column(modifier = Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+                    previous()
+                    next()
+                }
+            }
+        } else {
+            Column(modifier = content, horizontalAlignment = Alignment.CenterHorizontally) {
+                previous()
+                if (state != null) {
+                    Column(
+                        modifier = Modifier.weight(1f).then(surface).padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(text = currentPage.toString())
+                        slider(state, Modifier.weight(1f))
+                        Text(text = totalPages.toString())
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                next()
+            }
         }
     }
 }

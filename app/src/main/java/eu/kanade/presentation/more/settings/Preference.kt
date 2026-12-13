@@ -10,6 +10,8 @@ import tachiyomi.i18n.none
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.core.common.preference.Preference as PreferenceData
 
+internal data class PreferenceKey(val title: String, val groupTitle: String? = null)
+
 sealed class Preference {
     abstract val title: String
     abstract val visible: Boolean

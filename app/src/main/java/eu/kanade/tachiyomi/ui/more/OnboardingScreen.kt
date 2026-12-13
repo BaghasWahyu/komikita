@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.more.onboarding.OnboardingScreen
+import eu.kanade.presentation.more.settings.PreferenceKey
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
 import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
 import eu.kanade.presentation.more.settings.screen.openSettings
@@ -29,7 +30,7 @@ fun OnboardingScreen() {
         navigator.pop()
     }
 
-    val restoreSettingKey = stringResource(SettingsDataScreen.restorePreferenceKeyString)
+    val restoreSettingKey = PreferenceKey(stringResource(SettingsDataScreen.restorePreferenceKeyString))
 
     BackHandler(enabled = !shownOnboardingFlow) {
         // Prevent exiting if onboarding hasn't been completed

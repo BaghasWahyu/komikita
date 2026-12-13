@@ -281,7 +281,7 @@ fun MangaActionRow(
                 stringResource(MR.strings.add_to_library)
             },
             icon = if (favorite) MaterialSymbols.RoundedFilled.Favorite else MaterialSymbols.Rounded.Favorite,
-            color = if (favorite) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
+            color = if (favorite) MaterialTheme.colorScheme.onPrimaryContainer else defaultActionButtonColor,
             onClick = onAddToLibraryClicked,
             onLongClick = onEditCategory,
             highlighted = favorite,
@@ -850,7 +850,6 @@ private fun RowScope.MangaActionButton(
 ) {
     val useGlassUi = LocalGlassUiEnabled.current
     val containerColor = when {
-        highlighted && useGlassUi -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
         highlighted -> MaterialTheme.colorScheme.primaryContainer
         useGlassUi -> glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh, alpha = 0.68f)
         else -> MaterialTheme.colorScheme.surfaceContainerLow

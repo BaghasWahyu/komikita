@@ -68,12 +68,14 @@ class SearchConcurrencyTest {
 
             val results = model.state.first { it.total == sources.size && it.progress == it.total }
             results.items.keys.toList() shouldBe sources
+            results.showEmptyResults shouldBe false
+            results.copy(onlyShowHasResults = true).showEmptyResults shouldBe true
 
             hiddenSourceIds.value = setOf(1L, 2L)
             model.state.first { it.total == 1 && it.progress == 1 }.items.keys.single() shouldBe sources.last()
 
             model.setSourceFilter(SourceFilter.PinnedOnly)
-            model.state.first { it.items.isEmpty() }
+            model.state.first { it.items.isEmpty() }.showEmptyResults shouldBe true
 
             hiddenSourceIds.value = emptySet()
             model.state.first { it.total == 1 && it.progress == 1 }.items.keys.single() shouldBe sources.first()
@@ -81,6 +83,27 @@ class SearchConcurrencyTest {
             viewModels.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun filteredSearchWaitsForTheCurrentQueryAndAllSourcesBeforeShowingNoResults() {
+        val draft = SearchViewModel.State(searchQuery = "test", onlyShowHasResults = true)
+        draft.showEmptyResults shouldBe false
+
+        val source = mockk<Source>()
+        val loading = draft.copy(resultsQuery = "test", items = mapOf(source to SearchItemResult.Loading))
+        loading.showEmptyResults shouldBe false
+
+        val empty = loading.copy(items = mapOf(source to SearchItemResult.Success(emptyList())))
+        empty.showEmptyResults shouldBe true
+        empty.copy(searchQuery = "").showEmptyResults shouldBe false
+        empty.copy(searchQuery = "new").showEmptyResults shouldBe false
+        val match = empty.copy(items = mapOf(source to SearchItemResult.Success(listOf(Manga.create()))))
+        match.showEmptyResults shouldBe false
+        match.filteredItems.size shouldBe 1
+        match.copy(searchQuery = "").filteredItems.isEmpty() shouldBe true
+        match.copy(searchQuery = "new").filteredItems.isEmpty() shouldBe true
+        loading.copy(searchQuery = "").total shouldBe 0
     }
 
     @Test

@@ -1075,6 +1075,8 @@
     <!-- Notes screen -->
     <string name="notes_placeholder">Enjoyed the part where…</string>
 
+    <string name="migrationConfigScreen.destinationTitle">Select destination sources</string>
+    <string name="migrationConfigScreen.noSources">No destination sources available. Install an extension or enable its language in Browse.</string>
     <string name="migrationConfigScreen.selectedHeader">Selected</string>
     <string name="migrationConfigScreen.availableHeader">Available</string>
     <string name="migrationConfigScreen.selectAllLabel">Select all</string>
