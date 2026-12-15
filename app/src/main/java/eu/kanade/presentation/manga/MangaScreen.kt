@@ -61,8 +61,6 @@ import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterControls
 import eu.kanade.presentation.manga.components.MangaChapterListItem
-import eu.kanade.presentation.manga.components.MangaDetailTabs
-import eu.kanade.presentation.manga.components.MangaDetailsInfo
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaToolbar
 import eu.kanade.presentation.manga.components.MissingChapterCountListItem
@@ -286,7 +284,6 @@ private fun MangaScreenSmallImpl(
 ) {
     val chapterListState = rememberLazyListState()
     val useGlassUi = LocalGlassUiEnabled.current
-    var informationSelected by rememberSaveable(state.manga.id) { mutableStateOf(false) }
     var chapterQuery by rememberSaveable(state.manga.id) { mutableStateOf("") }
     var quickFilter by rememberSaveable(state.manga.id) { mutableStateOf(ChapterQuickFilter.ALL) }
 
@@ -459,80 +456,67 @@ private fun MangaScreenSmallImpl(
                         }
                     }
 
-                    item(key = "detail-tabs") {
-                        MangaDetailTabs(
-                            informationSelected = informationSelected,
-                            enabled = !isAnySelected,
-                            onSelectInformation = { informationSelected = it },
+                    item(
+                        key = MangaScreenItem.DESCRIPTION_WITH_TAG,
+                        contentType = MangaScreenItem.DESCRIPTION_WITH_TAG,
+                    ) {
+                        ExpandableMangaDescription(
+                            defaultExpandState = state.isFromSource,
+                            description = state.manga.description,
+                            tagsProvider = { state.manga.genre },
+                            notes = state.manga.notes,
+                            onTagSearch = onTagSearch,
+                            onCopyTagToClipboard = onCopyTagToClipboard,
+                            onEditNotes = onEditNotesClicked,
                         )
                     }
 
-                    if (informationSelected) {
-                        item(key = "metadata") {
-                            MangaDetailsInfo(
-                                manga = state.manga,
-                                source = state.source,
-                                sourceName = state.sourceName,
-                                doSearch = onSearch,
-                            )
-                        }
-                        item(key = MangaScreenItem.DESCRIPTION_WITH_TAG) {
-                            ExpandableMangaDescription(
-                                defaultExpandState = true,
-                                description = state.manga.description,
-                                tagsProvider = { state.manga.genre },
-                                notes = state.manga.notes,
-                                onTagSearch = onTagSearch,
-                                onCopyTagToClipboard = onCopyTagToClipboard,
-                                onEditNotes = onEditNotesClicked,
-                                modifier = Modifier.padding(bottom = 16.dp),
-                            )
-                        }
-                    } else {
-                        item(key = MangaScreenItem.CHAPTER_HEADER) {
-                            ChapterHeader(
-                                enabled = !isAnySelected,
-                                chapterCount = visibleChapters.size,
-                                missingChapterCount = if (localFilterActive) 0 else state.missingChapterCount,
-                                hasFilters = state.filterActive,
-                                onClick = onFilterClicked,
-                            )
-                        }
-                        item(key = "chapter-controls") {
-                            MangaChapterControls(
-                                query = chapterQuery,
-                                onQueryChange = { chapterQuery = it },
-                                quickFilter = quickFilter,
-                                onQuickFilterChange = { quickFilter = it },
-                                enabled = !isAnySelected,
-                            )
-                        }
-                        if (visibleChapters.isEmpty()) {
-                            item(key = "empty-chapters") {
-                                Text(
-                                    text = stringResource(MR.strings.no_results_found),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
-                                )
-                            }
-                        }
-                        sharedChapterItems(
-                            manga = state.manga,
-                            chapters = visibleItems,
-                            isAnyChapterSelected = isAnySelected,
-                            chapterSwipeStartAction = chapterSwipeStartAction,
-                            chapterSwipeEndAction = chapterSwipeEndAction,
-                            onChapterClicked = onChapterClicked,
-                            onDownloadChapter = onDownloadChapter,
-                            downloadProgressProvider = downloadProgressProvider,
-                            onChapterSelected = { item, selected, fromLongPress ->
-                                onChapterSelected(item, selected, fromLongPress && !localFilterActive)
-                            },
-                            onChapterSwipe = onChapterSwipe,
-                            highlightQuery = debouncedChapterQuery,
+                    item(
+                        key = MangaScreenItem.CHAPTER_HEADER,
+                        contentType = MangaScreenItem.CHAPTER_HEADER,
+                    ) {
+                        ChapterHeader(
+                            enabled = !isAnySelected,
+                            chapterCount = visibleChapters.size,
+                            missingChapterCount = if (localFilterActive) 0 else state.missingChapterCount,
+                            hasFilters = state.filterActive,
+                            onClick = onFilterClicked,
                         )
                     }
+                    item(key = "chapter-controls") {
+                        MangaChapterControls(
+                            query = chapterQuery,
+                            onQueryChange = { chapterQuery = it },
+                            quickFilter = quickFilter,
+                            onQuickFilterChange = { quickFilter = it },
+                            enabled = !isAnySelected,
+                        )
+                    }
+                    if (visibleChapters.isEmpty()) {
+                        item(key = "empty-chapters") {
+                            Text(
+                                text = stringResource(MR.strings.no_results_found),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                            )
+                        }
+                    }
+                    sharedChapterItems(
+                        manga = state.manga,
+                        chapters = visibleItems,
+                        isAnyChapterSelected = isAnySelected,
+                        chapterSwipeStartAction = chapterSwipeStartAction,
+                        chapterSwipeEndAction = chapterSwipeEndAction,
+                        onChapterClicked = onChapterClicked,
+                        onDownloadChapter = onDownloadChapter,
+                        downloadProgressProvider = downloadProgressProvider,
+                        onChapterSelected = { item, selected, fromLongPress ->
+                            onChapterSelected(item, selected, fromLongPress && !localFilterActive)
+                        },
+                        onChapterSwipe = onChapterSwipe,
+                        highlightQuery = debouncedChapterQuery,
+                    )
                 }
             }
         }

@@ -14,9 +14,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -30,38 +27,13 @@ import mihon.icons.materialsymbols.rounded.Search
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.action_filter_unread
 import tachiyomi.i18n.all
-import tachiyomi.i18n.chapters
 import tachiyomi.i18n.komikita_clear_search
-import tachiyomi.i18n.komikita_manga_information
 import tachiyomi.i18n.komikita_search_chapters
 import tachiyomi.i18n.label_downloaded
 import tachiyomi.presentation.core.components.material.FilterChip
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.glassFilterChipBorder
 import tachiyomi.presentation.core.theme.glassFilterChipColors
-
-@Composable
-fun MangaDetailTabs(
-    informationSelected: Boolean,
-    enabled: Boolean,
-    onSelectInformation: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        listOf(MR.strings.chapters, MR.strings.komikita_manga_information).forEachIndexed { index, label ->
-            SegmentedButton(
-                selected = informationSelected == (index == 1),
-                onClick = { onSelectInformation(index == 1) },
-                enabled = enabled,
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                icon = {},
-                label = { Text(stringResource(label)) },
-            )
-        }
-    }
-}
 
 @Composable
 fun MangaChapterControls(

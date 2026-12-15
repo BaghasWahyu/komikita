@@ -403,7 +403,6 @@
     <string name="ext_installer_legacy">Legacy</string>
     <string name="ext_installer_packageinstaller" translatable="false">PackageInstaller</string>
     <string name="ext_installer_shizuku" translatable="false">Shizuku</string>
-    <string name="ext_installer_root" translatable="false">Root</string>
     <string name="ext_installer_private" translatable="false">Private</string>
     <string name="ext_installer_shizuku_stopped">Shizuku is not running</string>
     <string name="ext_installer_shizuku_unavailable_dialog">Install and start Shizuku to use Shizuku as extension installer.</string>
@@ -1160,7 +1159,6 @@
     <string name="komikita_list_view">List view</string>
     <string name="komikita_clear_search">Clear search</string>
     <string name="komikita_collection">Library</string>
-    <string name="komikita_manga_information">Information</string>
     <string name="komikita_search_chapters">Search chapters</string>
     <string name="komikita_unlock_hidden">Unlock hidden categories</string>
     <string name="komikita_hidden_locked">Hidden categories are locked</string>

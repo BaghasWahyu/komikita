@@ -419,32 +419,6 @@ fun ExpandableMangaDescription(
 }
 
 @Composable
-fun MangaDetailsInfo(
-    manga: Manga,
-    source: Source,
-    sourceName: String,
-    doSearch: (query: String, global: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        MangaContentInfo(
-            title = manga.title,
-            author = manga.author,
-            artist = manga.artist,
-            status = manga.status,
-            source = source,
-            sourceName = sourceName,
-            isStubSource = source is tachiyomi.domain.source.model.StubSource,
-            doSearch = doSearch,
-            showTitle = false,
-        )
-    }
-}
-
-@Composable
 private fun MangaAndSourceTitlesLarge(
     appBarPadding: Dp,
     manga: Manga,
@@ -545,31 +519,28 @@ private fun ColumnScope.MangaContentInfo(
     doSearch: (query: String, global: Boolean) -> Unit,
     textAlign: TextAlign? = LocalTextStyle.current.textAlign,
     compact: Boolean = false,
-    showTitle: Boolean = true,
 ) {
     val context = LocalContext.current
-    if (showTitle) {
-        Text(
-            text = title.ifBlank { stringResource(MR.strings.unknown_title) },
-            style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
-            maxLines = if (compact) 2 else Int.MAX_VALUE,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickableNoIndication(
-                onLongClick = {
-                    if (title.isNotBlank()) {
-                        context.copyToClipboard(
-                            title,
-                            title,
-                        )
-                    }
-                },
-                onClick = { if (title.isNotBlank()) doSearch(title, true) },
-            ),
-            textAlign = textAlign,
-        )
+    Text(
+        text = title.ifBlank { stringResource(MR.strings.unknown_title) },
+        style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+        maxLines = if (compact) 2 else Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clickableNoIndication(
+            onLongClick = {
+                if (title.isNotBlank()) {
+                    context.copyToClipboard(
+                        title,
+                        title,
+                    )
+                }
+            },
+            onClick = { if (title.isNotBlank()) doSearch(title, true) },
+        ),
+        textAlign = textAlign,
+    )
 
-        Spacer(modifier = Modifier.height(2.dp))
-    }
+    Spacer(modifier = Modifier.height(2.dp))
 
     Row(
         modifier = Modifier.secondaryItemAlpha(),
