@@ -1,5 +1,15 @@
 package eu.kanade.presentation.library.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -84,33 +98,52 @@ fun LibraryToolbar(
     onToggleSearchByMeaning: (() -> Unit)? = null,
     onSubmitSemanticSearch: () -> Unit = {},
 ) {
+    var lastUpdateProgress by remember { mutableStateOf(updateProgress) }
+    if (updateProgress != null) {
+        lastUpdateProgress = updateProgress
+    }
+
     Column {
-        when {
-            selectedCount > 0 -> LibrarySelectionToolbar(
-                selectedCount = selectedCount,
-                onClickUnselectAll = onClickUnselectAll,
-                onClickSelectAll = onClickSelectAll,
-                onClickInvertSelection = onClickInvertSelection,
-            )
-            else -> LibraryRegularToolbar(
-                title = title,
-                hasFilters = hasActiveFilters,
-                searchQuery = searchQuery,
-                onSearchQueryChange = onSearchQueryChange,
-                searchByMeaning = searchByMeaning,
-                showSemanticSearchHint = showSemanticSearchHint,
-                onToggleSearchByMeaning = onToggleSearchByMeaning,
-                onSubmitSemanticSearch = onSubmitSemanticSearch,
-                onClickFilter = onClickFilter,
-                onClickDownloads = onClickDownloads,
-                onClickRefresh = onClickRefresh,
-                onClickGlobalUpdate = onClickGlobalUpdate,
-                onClickOpenRandomManga = onClickOpenRandomManga,
-                scrollBehavior = scrollBehavior,
-            )
+        AnimatedContent(
+            targetState = selectedCount > 0,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 6 })
+                    .togetherWith(fadeOut(tween(120)))
+            },
+            label = "LibraryToolbarMode",
+        ) { isActionMode ->
+            if (isActionMode) {
+                LibrarySelectionToolbar(
+                    selectedCount = selectedCount,
+                    onClickUnselectAll = onClickUnselectAll,
+                    onClickSelectAll = onClickSelectAll,
+                    onClickInvertSelection = onClickInvertSelection,
+                )
+            } else {
+                LibraryRegularToolbar(
+                    title = title,
+                    hasFilters = hasActiveFilters,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = onSearchQueryChange,
+                    searchByMeaning = searchByMeaning,
+                    showSemanticSearchHint = showSemanticSearchHint,
+                    onToggleSearchByMeaning = onToggleSearchByMeaning,
+                    onSubmitSemanticSearch = onSubmitSemanticSearch,
+                    onClickFilter = onClickFilter,
+                    onClickDownloads = onClickDownloads,
+                    onClickRefresh = onClickRefresh,
+                    onClickGlobalUpdate = onClickGlobalUpdate,
+                    onClickOpenRandomManga = onClickOpenRandomManga,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         }
-        if (updateProgress != null) {
-            LibraryUpdateProgressIndicator(updateProgress)
+        AnimatedVisibility(
+            visible = updateProgress != null,
+            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+        ) {
+            lastUpdateProgress?.let { LibraryUpdateProgressIndicator(it) }
         }
     }
 }
@@ -152,8 +185,13 @@ private fun LibraryUpdateProgressIndicator(progress: LibraryUpdateProgress) {
             }
         }
         if (progress.total > 0) {
+            val animatedProgress by animateFloatAsState(
+                targetValue = (progress.completed.toFloat() / progress.total).coerceIn(0f, 1f),
+                animationSpec = tween(220),
+                label = "LibraryUpdateProgress",
+            )
             LinearProgressIndicator(
-                progress = { (progress.completed.toFloat() / progress.total).coerceIn(0f, 1f) },
+                progress = { animatedProgress },
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -300,7 +338,11 @@ private fun LibraryRegularToolbar(
                 Icon(MaterialSymbols.Rounded.FilterList, stringResource(MR.strings.action_filter))
             }
         }
-        if (showSemanticSearchHint) {
+        AnimatedVisibility(
+            visible = showSemanticSearchHint,
+            enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(150)) + fadeOut(tween(120)),
+        ) {
             Text(
                 text = stringResource(MR.strings.komikita_search_meaning_model),
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
