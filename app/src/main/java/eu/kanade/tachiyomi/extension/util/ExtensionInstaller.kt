@@ -9,7 +9,6 @@ import androidx.core.net.toUri
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.extension.installer.Installer
-import eu.kanade.tachiyomi.extension.installer.RootInstaller
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -96,11 +95,16 @@ class ExtensionInstaller(
                 val packageInfo = ExtensionLoader.getArchivePackageInfo(context, tmpFile)
                     ?.takeIf { extension.store.signingKey in ExtensionLoader.getSignatures(it).orEmpty() }
                     ?: throw Exception("Extension isn't signed with the key of ${extension.store.name}")
+                // GetExtensionsByType appends "-<sourceId>" to Extension.Available.pkgName for per-source rows.
+                val expectedPkgName = extension.pkgName.substringBefore('-')
+                val actualPkgName = packageInfo.packageName
+                val actualVersionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
                 check(
-                    packageInfo.packageName == extension.pkgName &&
-                        PackageInfoCompat.getLongVersionCode(packageInfo) == extension.versionCode,
+                    actualPkgName == expectedPkgName &&
+                        actualVersionCode == extension.versionCode,
                 ) {
-                    "The APK package or version does not match the selected extension"
+                    "The APK package or version does not match the selected extension " +
+                        "(apk=$actualPkgName@$actualVersionCode, expected=$expectedPkgName@${extension.versionCode})"
                 }
 
                 ensureActive()
@@ -131,7 +135,7 @@ class ExtensionInstaller(
      * @param packageInfo The package info already read from [tempFile].
      * @param isUpdateForPrivatelyInstalled If this install is an update for a privately installed extension
      */
-    private suspend fun installApk(
+    private fun installApk(
         downloadId: Long,
         tempFile: File,
         packageInfo: PackageInfo,
@@ -158,24 +162,12 @@ class ExtensionInstaller(
 
             BasePreferences.ExtensionInstaller.PACKAGEINSTALLER,
             BasePreferences.ExtensionInstaller.SHIZUKU,
-            BasePreferences.ExtensionInstaller.ROOT,
             -> {
-                val serviceInstaller = if (installer == BasePreferences.ExtensionInstaller.ROOT) {
-                    val result = RootInstaller.install(context, tempFile)
-                    if (result != null) {
-                        tempFile.delete()
-                        updateInstallStep(downloadId, result)
-                        return
-                    }
-                    BasePreferences.ExtensionInstaller.PACKAGEINSTALLER
-                } else {
-                    installer
-                }
                 val intent = ExtensionInstallService.getIntent(
                     context,
                     downloadId,
                     tempFile.getUriCompat(context),
-                    serviceInstaller,
+                    installer,
                 )
                 ContextCompat.startForegroundService(context, intent)
             }
