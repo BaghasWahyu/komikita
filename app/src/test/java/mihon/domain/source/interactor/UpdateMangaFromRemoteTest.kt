@@ -43,6 +43,7 @@ class UpdateMangaFromRemoteTest {
     )
 
     init {
+        every { source.language } returns "en"
         every { libraryPreferences.updateMangaTitles.get() } returns false
         coEvery { chapterRepository.getChapterByMangaId(manga.id) } returns emptyList()
         coEvery { mangaRepository.getMangaById(manga.id) } coAnswers { storedManga }
@@ -128,9 +129,9 @@ class UpdateMangaFromRemoteTest {
         val chapter = Chapter.create().copy(url = "/chapter/1", name = "Chapter 1")
         coEvery { chapterRepository.getChapterByMangaId(manga.id) } returns listOf(chapter)
         coEvery { source.getMangaUpdate(any(), any(), true, true) } coAnswers {
-            SMangaUpdate(firstArg(), secondArg())
+            SMangaUpdate(firstArg<SManga>(), secondArg<List<SChapter>>())
         }
-        coEvery { syncChapters.await(any(), manga, source, false, null, listOf(chapter)) } returns emptyList()
+        coEvery { syncChapters.await(any(), any(), source, false, null, listOf(chapter)) } returns emptyList()
 
         val _ = update(source, manga, updateDetails = true, updateChapters = true).getOrThrow()
 
@@ -145,7 +146,7 @@ class UpdateMangaFromRemoteTest {
         coEvery { source.getMangaUpdate(any(), emptyList(), true, true) } coAnswers {
             SMangaUpdate(firstArg<SManga>().apply { description = "Synopsis" }, listOf(sourceChapter))
         }
-        coEvery { syncChapters.await(listOf(sourceChapter), manga, source, false, null, emptyList()) } returns
+        coEvery { syncChapters.await(listOf(sourceChapter), any(), source, false, null, emptyList()) } returns
             listOf(chapter)
 
         val result = update(source, manga, updateDetails = true, updateChapters = true).getOrThrow()
@@ -165,10 +166,10 @@ class UpdateMangaFromRemoteTest {
         val existingChapter = Chapter.create().copy(url = "/chapter/1", name = "Chapter 1")
         coEvery { chapterRepository.getChapterByMangaId(initializedManga.id) } returns listOf(existingChapter)
         coEvery { source.getMangaUpdate(any(), any(), true, true) } coAnswers {
-            SMangaUpdate(firstArg(), secondArg())
+            SMangaUpdate(firstArg<SManga>(), secondArg<List<SChapter>>())
         }
         coEvery {
-            syncChapters.await(any(), initializedManga, source, false, null, listOf(existingChapter))
+            syncChapters.await(any(), any(), source, false, null, listOf(existingChapter))
         } returns emptyList()
 
         val _ = update(source, initializedManga, updateDetails = false, updateChapters = true).getOrThrow()

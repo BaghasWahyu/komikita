@@ -78,7 +78,6 @@ import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import eu.kanade.presentation.theme.colorscheme.ColorContrast
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
@@ -95,6 +94,7 @@ import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Sync
+import mihon.icons.materialsymbols.rounded.UpdateDisabled
 import mihon.icons.materialsymbols.roundedfilled.Brush
 import mihon.icons.materialsymbols.roundedfilled.Favorite
 import mihon.icons.materialsymbols.roundedfilled.Pause
@@ -103,6 +103,8 @@ import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.findChildOfType
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaStatus
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.action_copy_to_clipboard
 import tachiyomi.i18n.action_search
@@ -112,6 +114,7 @@ import tachiyomi.i18n.cancelled
 import tachiyomi.i18n.completed
 import tachiyomi.i18n.day
 import tachiyomi.i18n.description_placeholder
+import tachiyomi.i18n.dropped
 import tachiyomi.i18n.in_library
 import tachiyomi.i18n.licensed
 import tachiyomi.i18n.manga_cover
@@ -127,6 +130,7 @@ import tachiyomi.i18n.publishing_finished
 import tachiyomi.i18n.unknown
 import tachiyomi.i18n.unknown_author
 import tachiyomi.i18n.unknown_title
+import tachiyomi.i18n.upcoming
 import tachiyomi.presentation.core.components.material.ButtonDefaults
 import tachiyomi.presentation.core.components.material.TextButton
 import tachiyomi.presentation.core.components.material.padding
@@ -512,7 +516,7 @@ private fun ColumnScope.MangaContentInfo(
     title: String,
     author: String?,
     artist: String?,
-    status: Long,
+    status: MangaStatus,
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -608,12 +612,14 @@ private fun ColumnScope.MangaContentInfo(
     ) {
         Icon(
             imageVector = when (status) {
-                SManga.ONGOING.toLong() -> MaterialSymbols.Rounded.Schedule
-                SManga.COMPLETED.toLong() -> MaterialSymbols.Rounded.DoneAll
-                SManga.LICENSED.toLong() -> MaterialSymbols.Rounded.AttachMoney
-                SManga.PUBLISHING_FINISHED.toLong() -> MaterialSymbols.Rounded.Check
-                SManga.CANCELLED.toLong() -> MaterialSymbols.Rounded.Close
-                SManga.ON_HIATUS.toLong() -> MaterialSymbols.RoundedFilled.Pause
+                MangaStatus.Ongoing -> MaterialSymbols.Rounded.Schedule
+                MangaStatus.Completed -> MaterialSymbols.Rounded.DoneAll
+                MangaStatus.Licensed -> MaterialSymbols.Rounded.AttachMoney
+                MangaStatus.PublishingFinished -> MaterialSymbols.Rounded.Check
+                MangaStatus.Cancelled -> MaterialSymbols.Rounded.Close
+                MangaStatus.OnHiatus -> MaterialSymbols.RoundedFilled.Pause
+                MangaStatus.Dropped -> MaterialSymbols.Rounded.UpdateDisabled
+                MangaStatus.Upcoming -> MaterialSymbols.Rounded.HourglassEmpty
                 else -> MaterialSymbols.Rounded.Block
             },
             contentDescription = null,
@@ -624,12 +630,14 @@ private fun ColumnScope.MangaContentInfo(
         ProvideTextStyle(if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium) {
             Text(
                 text = when (status) {
-                    SManga.ONGOING.toLong() -> stringResource(MR.strings.ongoing)
-                    SManga.COMPLETED.toLong() -> stringResource(MR.strings.completed)
-                    SManga.LICENSED.toLong() -> stringResource(MR.strings.licensed)
-                    SManga.PUBLISHING_FINISHED.toLong() -> stringResource(MR.strings.publishing_finished)
-                    SManga.CANCELLED.toLong() -> stringResource(MR.strings.cancelled)
-                    SManga.ON_HIATUS.toLong() -> stringResource(MR.strings.on_hiatus)
+                    MangaStatus.Ongoing -> stringResource(MR.strings.ongoing)
+                    MangaStatus.Completed -> stringResource(MR.strings.completed)
+                    MangaStatus.Licensed -> stringResource(MR.strings.licensed)
+                    MangaStatus.PublishingFinished -> stringResource(MR.strings.publishing_finished)
+                    MangaStatus.Cancelled -> stringResource(MR.strings.cancelled)
+                    MangaStatus.OnHiatus -> stringResource(MR.strings.on_hiatus)
+                    MangaStatus.Dropped -> stringResource(MR.strings.dropped)
+                    MangaStatus.Upcoming -> stringResource(MR.strings.upcoming)
                     else -> stringResource(MR.strings.unknown)
                 },
                 overflow = TextOverflow.Ellipsis,
@@ -658,7 +666,7 @@ private fun ColumnScope.MangaContentInfo(
     }
 }
 
-private fun Source.query(): String = """src:"$name" lang:$lang""".takeIf { name.isNotBlank() } ?: "srcid:$id"
+private fun Source.query(): String = """src:"$name" lang:$legacyLang""".takeIf { name.isNotBlank() } ?: "srcid:$id"
 
 @Composable
 private fun descriptionAnnotator(loadImages: Boolean, linkStyle: SpanStyle) = remember(loadImages, linkStyle) {

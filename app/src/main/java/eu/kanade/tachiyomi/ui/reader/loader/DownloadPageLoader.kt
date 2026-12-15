@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
-import android.net.Uri
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -56,15 +55,13 @@ internal class DownloadPageLoader(
     }
 
     private suspend fun getPagesFromDirectory(chapterPath: UniFile?): List<ReaderPage> {
-        val pages = if (chapterPath != null) {
-            downloadManager.buildPageList(chapterPath)
+        val files = if (chapterPath != null) {
+            downloadManager.getPageFiles(chapterPath)
         } else {
-            downloadManager.buildPageList(source, manga, chapter.chapter)
+            downloadManager.getPageFiles(source, manga, chapter.chapter)
         }
-        return pages.map { page ->
-            ReaderPage(page.index, page.url, page.imageUrl) {
-                context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!
-            }.apply {
+        return files.mapIndexed { index, file ->
+            ReaderPage(index) { file.openInputStream() }.apply {
                 status = Page.State.Ready
             }
         }

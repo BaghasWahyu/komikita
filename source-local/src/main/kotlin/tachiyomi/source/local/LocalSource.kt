@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -39,8 +38,8 @@ import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
 import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.copyFromComicInfo
 import tachiyomi.core.metadata.comicinfo.getComicInfo
+import tachiyomi.core.metadata.comicinfo.toScanlators
 import tachiyomi.core.metadata.tachiyomi.MangaDetails
-import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.chapter_not_found
@@ -173,11 +172,10 @@ class LocalSource(
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = supervisorScope {
-        val asyncManga = if (fetchDetails) async { getMangaDetails(manga) } else null
-        val asyncChapters = if (fetchChapters) async { getChapterList(manga) } else null
-        SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+    )
 
     // Manga details related
     private suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -212,7 +210,7 @@ class LocalSource(
                         author?.let { manga.author = it }
                         artist?.let { manga.artist = it }
                         description?.let { manga.description = it }
-                        genre?.let { manga.genre = it.joinToString() }
+                        genre?.let { manga.genres = it }
                         status?.let { manga.status = it }
                     }
                     // Replace with ComicInfo.xml file
@@ -289,8 +287,10 @@ class LocalSource(
         val comicInfo = parseComicInfo(stream)
 
         comicInfo.title?.let { chapter.name = it.value }
-        comicInfo.number?.value?.toFloatOrNull()?.let { chapter.chapter_number = it }
-        comicInfo.translator?.let { chapter.scanlator = it.value }
+        comicInfo.number?.value?.let { chapter.number = it.trim() }
+        comicInfo.volume?.value?.let { chapter.volume = it.trim() }
+        comicInfo.languageISO?.value?.trim()?.takeIf { it.isNotEmpty() }?.let { chapter.language = it }
+        comicInfo.translator?.let { chapter.scanlators = it.toScanlators() }
 
         // only bother with partial dates if the year is not null, abandon date parsing otherwise
         val year = comicInfo.year?.value?.takeIf { it > 0 }?.toString()?.padStart(4, '0') ?: return
@@ -321,9 +321,6 @@ class LocalSource(
                         chapterFile.nameWithoutExtension
                     }.orEmpty()
                     date_upload = chapterFile.lastModified()
-                    chapter_number = ChapterRecognition
-                        .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
-                        .toFloat()
 
                     try {
                         val format = Format.valueOf(chapterFile)

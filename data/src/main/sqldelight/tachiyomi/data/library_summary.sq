@@ -48,10 +48,12 @@ BEGIN
             JOIN chapter ON chapter.id = history.chapter_id
             WHERE history.manga_id = new.id
             AND history.read_at IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM excluded_scanlator
-                WHERE excluded_scanlator.manga_id = new.id
-                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
             )
             ORDER BY history.read_at DESC
             LIMIT 1
@@ -61,19 +63,22 @@ BEGIN
         (SELECT group_concat(category_id) FROM manga_category WHERE manga_id = new.id)
     FROM (
         SELECT
-            count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0) AS total,
-            count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS read_count,
+            count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0) AS total,
+            count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS read_count,
             sum(chapter.user_bookmark) AS bookmark_count,
             max(chapter.remote_date_upload) AS latest_upload,
             max(chapter.state_date_fetch) AS fetched_at
         FROM chapter
-        LEFT JOIN excluded_scanlator
-        ON chapter.manga_id = excluded_scanlator.manga_id
-        AND chapter.remote_scanlator = excluded_scanlator.scanlator
         WHERE chapter.manga_id = new.id
-        AND excluded_scanlator.scanlator IS NULL
+        AND EXISTS (
+            SELECT 1
+            FROM chapter EC
+            JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+            WHERE EC.id = chapter.id
+            AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+        )
     ) AS C;
 END;
 
@@ -87,44 +92,50 @@ END;
 CREATE TRIGGER library_summary_chapter_insert
 AFTER INSERT ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
-AND (
-    new.remote_scanlator IS NULL
-    OR NOT EXISTS (
-        SELECT 1 FROM excluded_scanlator
-        WHERE manga_id = new.manga_id AND scanlator = new.remote_scanlator
-    )
+AND EXISTS (
+    SELECT 1
+    FROM chapter EC
+    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+    WHERE EC.id = new.id
+    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
 )
 BEGIN
     UPDATE library_summary
     SET total_count = total_count + CASE
-            WHEN new.remote_chapter_number < 0 THEN 1
+            WHEN new.remote_number IS NULL OR new.remote_number = '' OR substr(new.remote_number, 1, 1) = '-' THEN 1
             WHEN NOT EXISTS (
                 SELECT 1
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = new.manga_id
-                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.remote_number = new.remote_number
                 AND chapter.id != new.id
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             ) THEN 1
             ELSE 0
         END,
         read_count = read_count + CASE
             WHEN new.user_read = 0 THEN 0
-            WHEN new.remote_chapter_number < 0 THEN 1
+            WHEN new.remote_number IS NULL OR new.remote_number = '' OR substr(new.remote_number, 1, 1) = '-' THEN 1
             WHEN NOT EXISTS (
                 SELECT 1
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = new.manga_id
-                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.remote_number = new.remote_number
                 AND chapter.id != new.id
                 AND chapter.user_read = 1
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             ) THEN 1
             ELSE 0
         END,
@@ -142,33 +153,36 @@ BEGIN
 END;
 
 CREATE TRIGGER library_summary_chapter_update
-AFTER UPDATE OF user_read, user_bookmark, state_date_fetch, remote_date_upload, remote_scanlator, remote_chapter_number ON chapter
+AFTER UPDATE OF user_read, user_bookmark, state_date_fetch, remote_date_upload, remote_scanlators, remote_number ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
-AND old.remote_scanlator IS new.remote_scanlator
-AND old.remote_chapter_number = new.remote_chapter_number
-AND (
-    new.remote_scanlator IS NULL
-    OR NOT EXISTS (
-        SELECT 1 FROM excluded_scanlator
-        WHERE manga_id = new.manga_id AND scanlator = new.remote_scanlator
-    )
+AND old.remote_scanlators IS new.remote_scanlators
+AND old.remote_number IS new.remote_number
+AND EXISTS (
+    SELECT 1
+    FROM chapter EC
+    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+    WHERE EC.id = new.id
+    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
 )
 BEGIN
     UPDATE library_summary
     SET read_count = read_count + CASE
             WHEN new.user_read = old.user_read THEN 0
-            WHEN new.remote_chapter_number < 0 THEN (new.user_read - old.user_read)
+            WHEN new.remote_number IS NULL OR new.remote_number = '' OR substr(new.remote_number, 1, 1) = '-' THEN (new.user_read - old.user_read)
             WHEN NOT EXISTS (
                 SELECT 1
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = new.manga_id
-                AND chapter.remote_chapter_number = new.remote_chapter_number
+                AND chapter.remote_number = new.remote_number
                 AND chapter.id != new.id
                 AND chapter.user_read = 1
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             ) THEN (new.user_read - old.user_read)
             ELSE 0
         END,
@@ -179,11 +193,14 @@ BEGIN
             WHEN old.remote_date_upload IS latest_upload THEN (
                 SELECT max(chapter.remote_date_upload)
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = new.manga_id
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             )
             ELSE latest_upload
         END,
@@ -193,11 +210,14 @@ BEGIN
             WHEN old.state_date_fetch = chapter_fetched_at THEN (
                 SELECT max(chapter.state_date_fetch)
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = new.manga_id
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             )
             ELSE chapter_fetched_at
         END
@@ -205,62 +225,77 @@ BEGIN
 END;
 
 CREATE TRIGGER library_summary_chapter_scanlator_update
-AFTER UPDATE OF remote_scanlator, remote_chapter_number ON chapter
+AFTER UPDATE OF remote_scanlators, remote_number ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
 AND (
-    old.remote_scanlator IS NOT new.remote_scanlator
-    OR old.remote_chapter_number != new.remote_chapter_number
+    old.remote_scanlators IS NOT new.remote_scanlators
+    OR old.remote_number IS NOT new.remote_number
 )
 BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         read_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         bookmark_count = coalesce((
             SELECT sum(chapter.user_bookmark)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         latest_upload = (
             SELECT max(chapter.remote_date_upload)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         chapter_fetched_at = (
             SELECT max(chapter.state_date_fetch)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         last_read = CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = new.manga_id)
         THEN (
@@ -269,10 +304,12 @@ BEGIN
             JOIN chapter ON chapter.id = history.chapter_id
             WHERE history.manga_id = new.manga_id
             AND history.read_at IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM excluded_scanlator
-                WHERE excluded_scanlator.manga_id = new.manga_id
-                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
             )
             ORDER BY history.read_at DESC
             LIMIT 1
@@ -285,55 +322,60 @@ END;
 CREATE TRIGGER library_summary_chapter_delete
 AFTER DELETE ON chapter
 WHEN EXISTS (SELECT 1 FROM library_summary WHERE manga_id = old.manga_id)
-AND (
-    old.remote_scanlator IS NULL
-    OR NOT EXISTS (
-        SELECT 1 FROM excluded_scanlator
-        WHERE manga_id = old.manga_id AND scanlator = old.remote_scanlator
-    )
-)
 BEGIN
     UPDATE library_summary
-    SET total_count = total_count - CASE
-            WHEN old.remote_chapter_number < 0 THEN 1
-            WHEN NOT EXISTS (
+    SET total_count = coalesce((
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0)
+            FROM chapter
+            WHERE chapter.manga_id = old.manga_id
+            AND EXISTS (
                 SELECT 1
-                FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
-                WHERE chapter.manga_id = old.manga_id
-                AND chapter.remote_chapter_number = old.remote_chapter_number
-                AND excluded_scanlator.scanlator IS NULL
-            ) THEN 1
-            ELSE 0
-        END,
-        read_count = read_count - CASE
-            WHEN old.user_read = 0 THEN 0
-            WHEN old.remote_chapter_number < 0 THEN 1
-            WHEN NOT EXISTS (
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
+        ), 0),
+        read_count = coalesce((
+            SELECT
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
+            FROM chapter
+            WHERE chapter.manga_id = old.manga_id
+            AND EXISTS (
                 SELECT 1
-                FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
-                WHERE chapter.manga_id = old.manga_id
-                AND chapter.remote_chapter_number = old.remote_chapter_number
-                AND chapter.user_read = 1
-                AND excluded_scanlator.scanlator IS NULL
-            ) THEN 1
-            ELSE 0
-        END,
-        bookmark_count = bookmark_count - old.user_bookmark,
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
+        ), 0),
+        bookmark_count = coalesce((
+            SELECT sum(chapter.user_bookmark)
+            FROM chapter
+            WHERE chapter.manga_id = old.manga_id
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
+        ), 0),
         latest_upload = CASE
             WHEN old.remote_date_upload IS latest_upload THEN (
                 SELECT max(chapter.remote_date_upload)
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = old.manga_id
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             )
             ELSE latest_upload
         END,
@@ -341,11 +383,14 @@ BEGIN
             WHEN old.state_date_fetch = chapter_fetched_at THEN (
                 SELECT max(chapter.state_date_fetch)
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
                 WHERE chapter.manga_id = old.manga_id
-                AND excluded_scanlator.scanlator IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
             )
             ELSE chapter_fetched_at
         END,
@@ -358,10 +403,12 @@ BEGIN
                 JOIN chapter ON chapter.id = history.chapter_id
                 WHERE history.manga_id = old.manga_id
                 AND history.read_at IS NOT NULL
-                AND NOT EXISTS (
-                    SELECT 1 FROM excluded_scanlator
-                    WHERE excluded_scanlator.manga_id = old.manga_id
-                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
                 )
                 ORDER BY history.read_at DESC
                 LIMIT 1
@@ -375,13 +422,12 @@ CREATE TRIGGER library_summary_history_insert
 AFTER INSERT ON history
 WHEN new.read_at IS NOT NULL
 AND EXISTS (SELECT 1 FROM library_summary WHERE manga_id = new.manga_id)
-AND NOT EXISTS (
+AND EXISTS (
     SELECT 1
-    FROM chapter
-    JOIN excluded_scanlator
-    ON chapter.manga_id = excluded_scanlator.manga_id
-    AND chapter.remote_scanlator = excluded_scanlator.scanlator
-    WHERE chapter.id = new.chapter_id
+    FROM chapter EC
+    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+    WHERE EC.id = new.chapter_id
+    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
 )
 BEGIN
     UPDATE library_summary
@@ -400,13 +446,12 @@ BEGIN
     SET last_read = CASE
         WHEN new.read_at IS NOT NULL
             AND (last_read IS NULL OR new.read_at >= last_read)
-            AND NOT EXISTS (
+            AND EXISTS (
                 SELECT 1
-                FROM chapter
-                JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
-                WHERE chapter.id = new.chapter_id
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = new.chapter_id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
             )
             THEN new.read_at
         WHEN old.read_at IS last_read THEN CASE
@@ -416,10 +461,12 @@ BEGIN
                 JOIN chapter ON chapter.id = history.chapter_id
                 WHERE history.manga_id = new.manga_id
                 AND history.read_at IS NOT NULL
-                AND NOT EXISTS (
-                    SELECT 1 FROM excluded_scanlator
-                    WHERE excluded_scanlator.manga_id = new.manga_id
-                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
                 )
                 ORDER BY history.read_at DESC
                 LIMIT 1
@@ -445,10 +492,12 @@ BEGIN
                 JOIN chapter ON chapter.id = history.chapter_id
                 WHERE history.manga_id = old.manga_id
                 AND history.read_at IS NOT NULL
-                AND NOT EXISTS (
-                    SELECT 1 FROM excluded_scanlator
-                    WHERE excluded_scanlator.manga_id = old.manga_id
-                    AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
                 )
                 ORDER BY history.read_at DESC
                 LIMIT 1
@@ -467,52 +516,67 @@ BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         read_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         bookmark_count = coalesce((
             SELECT sum(chapter.user_bookmark)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         latest_upload = (
             SELECT max(chapter.remote_date_upload)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         chapter_fetched_at = (
             SELECT max(chapter.state_date_fetch)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = new.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         last_read = (
             SELECT history.read_at
@@ -520,10 +584,12 @@ BEGIN
             JOIN chapter ON chapter.id = history.chapter_id
             WHERE history.manga_id = new.manga_id
             AND history.read_at IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM excluded_scanlator
-                WHERE excluded_scanlator.manga_id = new.manga_id
-                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
             )
             ORDER BY history.read_at DESC
             LIMIT 1
@@ -538,52 +604,67 @@ BEGIN
     UPDATE library_summary
     SET total_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = old.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         read_count = coalesce((
             SELECT
-                count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
-                + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
+                count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = old.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         bookmark_count = coalesce((
             SELECT sum(chapter.user_bookmark)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = old.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ), 0),
         latest_upload = (
             SELECT max(chapter.remote_date_upload)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = old.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         chapter_fetched_at = (
             SELECT max(chapter.state_date_fetch)
             FROM chapter
-            LEFT JOIN excluded_scanlator
-            ON chapter.manga_id = excluded_scanlator.manga_id
-            AND chapter.remote_scanlator = excluded_scanlator.scanlator
             WHERE chapter.manga_id = old.manga_id
-            AND excluded_scanlator.scanlator IS NULL
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+            )
         ),
         last_read = CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator WHERE manga_id = old.manga_id)
         THEN (
@@ -592,10 +673,12 @@ BEGIN
             JOIN chapter ON chapter.id = history.chapter_id
             WHERE history.manga_id = old.manga_id
             AND history.read_at IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM excluded_scanlator
-                WHERE excluded_scanlator.manga_id = old.manga_id
-                AND excluded_scanlator.scanlator = chapter.remote_scanlator
+            AND EXISTS (
+                SELECT 1
+                FROM chapter EC
+                JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                WHERE EC.id = chapter.id
+                AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
             )
             ORDER BY history.read_at DESC
             LIMIT 1

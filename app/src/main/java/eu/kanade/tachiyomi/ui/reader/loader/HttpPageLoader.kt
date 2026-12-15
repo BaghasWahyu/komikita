@@ -77,7 +77,7 @@ internal class HttpPageLoader(
         }
         return pages.mapIndexed { index, page ->
             // Don't trust sources and use our own indexing
-            ReaderPage(index, page.url, page.imageUrl)
+            ReaderPage(index, page.url, page.imageUrl, page.musicKey)
         }
     }
 
@@ -186,7 +186,7 @@ internal class HttpPageLoader(
             appScope.launch(Dispatchers.IO) {
                 try {
                     // Convert to pages without reader information
-                    val pagesToSave = pages.map { Page(it.index, it.url, it.imageUrl) }
+                    val pagesToSave = pages.map { Page(it.index, it.url, it.imageUrl, it.musicKey) }
                     chapterCache.putPageList(chapter.chapter, pagesToSave)
                 } catch (e: Throwable) {
                     if (e is CancellationException) {

@@ -47,10 +47,12 @@ import tachiyomi.i18n.label_downloaded
 import tachiyomi.i18n.scanlator
 import tachiyomi.i18n.set_chapter_settings_as_default
 import tachiyomi.i18n.show_chapter_number
+import tachiyomi.i18n.show_chapter_thumbnail
 import tachiyomi.i18n.show_title
 import tachiyomi.i18n.sort_by_number
 import tachiyomi.i18n.sort_by_source
 import tachiyomi.i18n.sort_by_upload_date
+import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.components.SortItem
@@ -71,6 +73,7 @@ fun ChapterSettingsDialog(
     onScanlatorFilterClicked: (() -> Unit),
     onSortModeChanged: (Long) -> Unit,
     onDisplayModeChanged: (Long) -> Unit,
+    onChapterThumbnailChanged: (Boolean) -> Unit,
     onSetAsDefault: (applyToExistingManga: Boolean) -> Unit,
     onResetToDefault: () -> Unit,
 ) {
@@ -136,6 +139,8 @@ fun ChapterSettingsDialog(
                     DisplayPage(
                         displayMode = manga?.displayMode ?: 0,
                         onItemSelected = onDisplayModeChanged,
+                        showChapterThumbnail = manga?.showChapterThumbnail == true,
+                        onChapterThumbnailChanged = onChapterThumbnailChanged,
                     )
                 }
             }
@@ -228,6 +233,8 @@ private fun ColumnScope.SortPage(
 private fun ColumnScope.DisplayPage(
     displayMode: Long,
     onItemSelected: (Long) -> Unit,
+    showChapterThumbnail: Boolean,
+    onChapterThumbnailChanged: (Boolean) -> Unit,
 ) {
     listOf(
         MR.strings.show_title to Manga.CHAPTER_DISPLAY_NAME,
@@ -239,6 +246,12 @@ private fun ColumnScope.DisplayPage(
             onClick = { onItemSelected(mode) },
         )
     }
+
+    CheckboxItem(
+        label = stringResource(MR.strings.show_chapter_thumbnail),
+        checked = showChapterThumbnail,
+        onClick = { onChapterThumbnailChanged(!showChapterThumbnail) },
+    )
 }
 
 @Composable

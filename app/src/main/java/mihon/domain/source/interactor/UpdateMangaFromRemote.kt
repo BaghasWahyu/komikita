@@ -11,8 +11,11 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.domain.manga.model.toDomain
 import mihon.domain.source.models.RemoteMangaUpdate
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -20,6 +23,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
@@ -70,7 +74,12 @@ class UpdateMangaFromRemote(
             // A combined request can hold up the details until the first chapter list finishes loading.
             val earlyDetails = if (updateDetails && updateChapters && chapters.isEmpty()) {
                 try {
-                    source.getMangaUpdate(manga.toSManga(), chapters, fetchDetails = true, fetchChapters = false).manga
+                    source.getMangaUpdate(
+                        manga.toSManga(),
+                        chapters,
+                        fetchDetails = true,
+                        fetchChapters = false,
+                    ).manga()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -81,7 +90,14 @@ class UpdateMangaFromRemote(
             } else {
                 null
             }
-            val savedDetails = if (earlyDetails != null && awaitUpdateFromSource(manga, earlyDetails, manualFetch)) {
+            val earlyLanguage = earlyDetails?.let {
+                (it.language?.takeIf { lang -> lang.isNotEmpty() } ?: source.language).lowercase()
+            }
+            val savedDetails = if (
+                earlyDetails != null &&
+                earlyLanguage != null &&
+                awaitUpdateFromSource(manga, earlyDetails, earlyLanguage, manualFetch)
+            ) {
                 mangaRepository.getMangaById(manga.id)
             } else {
                 null
@@ -96,23 +112,28 @@ class UpdateMangaFromRemote(
                 fetchDetails = savedDetails == null,
                 fetchChapters = updateChapters,
             )
-            val remoteManga = if (updateDetails && savedDetails == null) {
-                update.manga
-            } else {
-                currentManga.toSManga().apply { memo = update.manga.memo }
-            }
-            awaitUpdateFromSource(currentManga, remoteManga, manualFetch && savedDetails == null)
-            val newChapters = if (updateChapters) {
-                syncChaptersWithSource.await(
-                    rawSourceChapters = update.chapters,
-                    manga = currentManga,
-                    source = source,
-                    manualFetch = manualFetch,
-                    fetchWindow = fetchWindow,
-                    dbChapters = dbChapters,
-                )
-            } else {
-                emptyList()
+            val newChapters = coroutineScope {
+                val sourceChapters = if (updateChapters) async { update.chapters() } else null
+                val fetchedManga = update.manga()
+                val remoteManga = if (updateDetails && savedDetails == null) {
+                    fetchedManga
+                } else {
+                    currentManga.toSManga().apply { memo = fetchedManga.memo }
+                }
+                val language = (remoteManga.language?.takeIf { it.isNotEmpty() } ?: source.language).lowercase()
+                awaitUpdateFromSource(currentManga, remoteManga, language, manualFetch && savedDetails == null)
+                if (sourceChapters != null) {
+                    syncChaptersWithSource.await(
+                        rawSourceChapters = sourceChapters.await(),
+                        manga = currentManga.copy(language = language),
+                        source = source,
+                        manualFetch = manualFetch,
+                        fetchWindow = fetchWindow,
+                        dbChapters = dbChapters,
+                    )
+                } else {
+                    emptyList()
+                }
             }
             val updatedManga = mangaRepository.getMangaById(manga.id)
 
@@ -127,6 +148,7 @@ class UpdateMangaFromRemote(
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
+        language: String,
         manualFetch: Boolean,
     ): Boolean {
         val remoteTitle = remoteManga.title
@@ -163,9 +185,20 @@ class UpdateMangaFromRemote(
             author = remoteManga.author,
             artist = remoteManga.artist,
             description = remoteManga.description,
-            genre = remoteManga.getGenres(),
+            genre = remoteManga.genres.ifEmpty { null },
             thumbnailUrl = thumbnailUrl,
-            status = remoteManga.status.toLong(),
+            altTitles = remoteManga.altTitles,
+            banner = remoteManga.banner?.takeIf { it.isNotEmpty() },
+            language = language,
+            contentRating = remoteManga.contentRating?.toDomain(),
+            rating = remoteManga.rating?.toDomain(),
+            preferredReadingMode = remoteManga.readingMode?.toDomain(),
+            originalLanguage = remoteManga.originalLanguage?.ifEmpty { null }?.lowercase(),
+            externalLinks = remoteManga.externalLinks.toDomain(),
+            extraInfo = remoteManga.extraInfo.toDomain(),
+            trackers = remoteManga.trackers.toDomain(),
+            stats = remoteManga.stats.toDomain(),
+            status = MangaStatus.fromCode(remoteManga.status),
             updateStrategy = remoteManga.update_strategy,
             initialized = true,
             memo = remoteManga.memo,

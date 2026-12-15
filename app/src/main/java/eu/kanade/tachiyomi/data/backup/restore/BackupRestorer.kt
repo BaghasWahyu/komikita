@@ -168,7 +168,7 @@ class BackupRestorer(
         val toInsert = uninstalled
             .filterNot { it.sourceId in existingStubIds }
             .distinctBy { it.sourceId }
-            .map { StubSource(id = it.sourceId, lang = "", name = it.name) }
+            .map { StubSource(id = it.sourceId, language = it.language, name = it.name) }
         stubSourceRepository.upsertStubSources(toInsert)
     }
 

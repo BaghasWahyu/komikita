@@ -235,7 +235,7 @@ class LibraryFilterAndSortTest {
             val filtered = items.filter { item ->
                 (item.isLocal || item.downloadCount > 0) &&
                     item.libraryManga.unreadCount > 0 &&
-                    item.libraryManga.manga.status.toInt() != SManga.COMPLETED &&
+                    item.libraryManga.manga.status != tachiyomi.domain.manga.model.MangaStatus.Completed &&
                     run {
                         val ids = trackMap[item.id].orEmpty().map { it.trackerId }
                         ids.none { it in excluded } && ids.any { it in included }
@@ -322,7 +322,7 @@ class LibraryFilterAndSortTest {
         val manga = Manga.create().copy(
             id = id,
             title = title,
-            status = status.toLong(),
+            status = tachiyomi.domain.manga.model.MangaStatus.fromCode(status),
             fetchInterval = fetchInterval,
         )
         val libraryManga = LibraryManga(

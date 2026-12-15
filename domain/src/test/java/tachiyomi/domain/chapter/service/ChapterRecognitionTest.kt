@@ -423,8 +423,8 @@ class ChapterRecognitionTest {
     @Test
     fun `Numbers from the source are kept`() {
         val chapters = listOf(
-            Chapter.create().copy(name = "Vol.1 Chapter 3", chapterNumber = 7.0),
-            Chapter.create().copy(name = "Chapter 2", chapterNumber = -1.0),
+            Chapter.create().copy(name = "Vol.1 Chapter 3", number = "7"),
+            Chapter.create().copy(name = "Chapter 2", number = Chapter.NAN),
         )
 
         ChapterRecognition.parseChapterNumbers("", chapters) shouldBe
@@ -459,7 +459,7 @@ class ChapterRecognitionTest {
                 8 -> "Bonus: Special Episode"
                 else -> "$mangaTitle $n: Down With Snowwhite"
             }
-            Chapter.create().copy(id = idx.toLong(), name = name, chapterNumber = -1.0)
+            Chapter.create().copy(id = idx.toLong(), name = name)
         }
 
         val volumeRe = Regex("""\b(?:(?:vol(?:ume)?|season)[^a-z0-9]? *|[vs]\.?)([0-9]+(?:\.[0-9]+)?)\b""")
@@ -555,7 +555,7 @@ class ChapterRecognitionTest {
      * Asserts the numbers recognized for chapters with the given names, listed from the most to the least recent.
      */
     private fun assertNumbers(mangaTitle: String, vararg expected: Pair<String, ChapterNumbering>) {
-        val chapters = expected.map { (name, _) -> Chapter.create().copy(name = name, chapterNumber = -1.0) }
+        val chapters = expected.map { (name, _) -> Chapter.create().copy(name = name, number = Chapter.NAN) }
         ChapterRecognition.parseChapterNumbers(mangaTitle, chapters) shouldBe expected.map { it.second }
     }
 

@@ -12,10 +12,9 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.source.ResolvableSource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.source.online.ResolvableSource
-import eu.kanade.tachiyomi.source.online.UriType
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
@@ -96,11 +95,9 @@ class WebViewViewModel(
         var searchLookup: MangaLookup? = null
         for (source in sourceManager.getAll().sortedBy { it.id != sourceId }) {
             try {
-                if (source is ResolvableSource) {
-                    when (source.getUriType(link)) {
-                        UriType.Manga -> return MangaLookup(source.id) { source.getManga(link) }
-                        UriType.Chapter -> continue
-                        UriType.Unknown -> Unit
+                if (source is ResolvableSource && source.isResolvable(link)) {
+                    return MangaLookup(source.id) {
+                        (source.resolve(link) as? ResolvableSource.Resource.Manga)?.manga
                     }
                 }
                 if (searchLookup != null || source !is HttpSource) continue

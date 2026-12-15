@@ -9,11 +9,11 @@ import tachiyomi.domain.manga.model.Manga
 
 class ChapterListTest {
     private val first = ChapterList.Item(
-        chapter = Chapter.create().copy(id = 1, chapterNumber = 1.0, read = true),
+        chapter = Chapter.create().copy(id = 1, number = "1", read = true),
         downloadState = Download.State.NOT_DOWNLOADED,
     )
     private val second = ChapterList.Item(
-        chapter = Chapter.create().copy(id = 2, chapterNumber = 2.0),
+        chapter = Chapter.create().copy(id = 2, number = "2"),
         downloadState = Download.State.DOWNLOADED,
     )
     private val state = MangaViewModel.State.Success(
@@ -43,7 +43,7 @@ class ChapterListTest {
 
     @Test
     fun unfilteredChaptersKeepMissingChapterWarningsAndSeparators() {
-        val third = second.copy(chapter = second.chapter.copy(id = 3, chapterNumber = 3.0))
+        val third = second.copy(chapter = second.chapter.copy(id = 3, number = "3"))
         val unfiltered = state.copy(chapters = listOf(first, third))
 
         unfiltered.filterActive shouldBe false

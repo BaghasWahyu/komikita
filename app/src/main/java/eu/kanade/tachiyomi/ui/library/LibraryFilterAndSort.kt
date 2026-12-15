@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.ui.library
 
 import eu.kanade.tachiyomi.data.track.Tracker
-import eu.kanade.tachiyomi.source.model.SManga
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.toCollationKey
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
+import tachiyomi.domain.manga.model.MangaStatus
 import tachiyomi.domain.track.model.Track
 import java.text.CollationKey
 import java.util.Arrays
@@ -299,7 +299,7 @@ internal class LibraryFilterAndSort(
             if ((activeMask and FLAG_BOOKMARKED) != 0 && item.libraryManga.hasBookmarks) {
                 flags = flags or FLAG_BOOKMARKED
             }
-            if ((activeMask and FLAG_COMPLETED) != 0 && item.libraryManga.manga.status.toInt() == SManga.COMPLETED) {
+            if ((activeMask and FLAG_COMPLETED) != 0 && item.libraryManga.manga.status == MangaStatus.Completed) {
                 flags = flags or FLAG_COMPLETED
             }
             if ((activeMask and FLAG_CUSTOM_INTERVAL) != 0 && item.libraryManga.manga.fetchInterval < 0) {

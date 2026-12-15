@@ -18,6 +18,10 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.subscribeToList
+import tachiyomi.domain.chapter.model.ChapterStats
+import tachiyomi.domain.chapter.service.ChapterRecognition
+import tachiyomi.domain.manga.model.MangaStats
+import tachiyomi.domain.manga.model.MangaStatus
 import java.io.File
 import java.util.Properties
 import kotlin.system.measureNanoTime
@@ -93,8 +97,16 @@ class LibrarySummaryIvmTest {
         // Decrease c3 remote_date_upload from current max (300 -> 50).
         database.chapterQueries.updateRemote(
             remoteName = "Ch 3",
-            remoteScanlator = "ScanA",
-            remoteChapterNumber = 3.0,
+            remoteScanlators = listOf("ScanA"),
+            remoteVolume = null,
+            remoteNumber = "3",
+            remoteLanguage = null,
+            remoteContentAccess = 0L,
+            remoteUnlockAt = null,
+            remoteNote = null,
+            remoteThumbnail = null,
+            remoteStats = ChapterStats(),
+            remoteHasMusic = false,
             remoteOrder = 3L,
             remoteDateUpload = Instant.fromEpochMilliseconds(50L),
             remoteMemo = JsonObject(emptyMap()),
@@ -123,8 +135,16 @@ class LibrarySummaryIvmTest {
         // Change c4's scanlator to excluded ScanA -> moves out of included set.
         database.chapterQueries.updateRemote(
             remoteName = "Ch 4",
-            remoteScanlator = "ScanA",
-            remoteChapterNumber = 4.0,
+            remoteScanlators = listOf("ScanA"),
+            remoteVolume = null,
+            remoteNumber = "4",
+            remoteLanguage = null,
+            remoteContentAccess = 0L,
+            remoteUnlockAt = null,
+            remoteNote = null,
+            remoteThumbnail = null,
+            remoteStats = ChapterStats(),
+            remoteHasMusic = false,
             remoteOrder = 4L,
             remoteDateUpload = Instant.fromEpochMilliseconds(400L),
             remoteMemo = JsonObject(emptyMap()),
@@ -205,53 +225,121 @@ class LibrarySummaryIvmTest {
     }
 
     @Test
-    fun `migration 23 backfills existing favorites and installs active triggers`() = runTest {
-        // Recreate a v23 database by dropping v24 objects, populating data, then running 23.sqm.
+    fun `migration 26 backfills existing favorites and installs active triggers`() = runTest {
+        // Recreate a v26 (pre-1.7) schema for manga and chapter, populate data, then run 26.sqm (26 -> 27).
+        driver.execute(null, "PRAGMA foreign_keys = OFF", 0)
+        driver.execute(null, "DROP VIEW historyView", 0)
         driver.execute(null, "DROP VIEW libraryView", 0)
-        driver.execute(null, "DROP TABLE library_summary", 0)
-        for (trigger in listOf(
-            "library_summary_manga_insert",
-            "library_summary_manga_favorite",
-            "library_summary_manga_unfavorite",
-            "library_summary_chapter_insert",
-            "library_summary_chapter_update",
-            "library_summary_chapter_scanlator_update",
-            "library_summary_chapter_delete",
-            "library_summary_history_insert",
-            "library_summary_history_update",
-            "library_summary_history_delete",
-            "library_summary_excluded_scanlator_insert",
-            "library_summary_excluded_scanlator_delete",
-            "library_summary_manga_category_insert",
-            "library_summary_manga_category_delete",
-            "library_summary_category_delete",
-        )) {
-            driver.execute(null, "DROP TRIGGER IF EXISTS $trigger", 0)
-        }
+        driver.execute(null, "DROP VIEW updatesView", 0)
+        driver.execute(null, "DROP TRIGGER IF EXISTS library_summary_history_insert", 0)
+        driver.execute(null, "DROP TRIGGER IF EXISTS library_summary_history_update", 0)
+        driver.execute(null, "DROP TRIGGER IF EXISTS library_summary_history_delete", 0)
+        driver.execute(null, "DROP TRIGGER IF EXISTS library_summary_excluded_scanlator_insert", 0)
+        driver.execute(null, "DROP TRIGGER IF EXISTS library_summary_excluded_scanlator_delete", 0)
+        driver.execute(null, "DROP TABLE chapter", 0)
+        driver.execute(null, "DROP TABLE manga", 0)
+        driver.execute(null, "DELETE FROM library_summary", 0)
+        driver.execute(
+            null,
+            """
+            CREATE TABLE manga(
+                id INTEGER NOT NULL PRIMARY KEY,
+                source_id INTEGER NOT NULL,
+                remote_url TEXT NOT NULL,
+                remote_title TEXT NOT NULL,
+                remote_author TEXT,
+                remote_artist TEXT,
+                remote_description TEXT,
+                remote_genre TEXT,
+                remote_status INTEGER NOT NULL,
+                remote_cover TEXT,
+                remote_update_strategy INTEGER NOT NULL,
+                remote_memo BLOB NOT NULL,
+                user_favorite_at INTEGER,
+                user_notes TEXT NOT NULL,
+                user_reader_flags INTEGER NOT NULL,
+                user_chapter_flags INTEGER NOT NULL,
+                state_chapter_last_update INTEGER,
+                state_chapter_next_update INTEGER,
+                state_chapter_fetch_interval INTEGER NOT NULL,
+                state_cover_last_modified INTEGER,
+                state_initialized INTEGER NOT NULL,
+                UNIQUE(source_id, remote_url)
+            )
+            """.trimIndent(),
+            0,
+        )
+        driver.execute(
+            null,
+            """
+            CREATE TABLE chapter(
+                id INTEGER NOT NULL PRIMARY KEY,
+                manga_id INTEGER NOT NULL,
+                remote_url TEXT NOT NULL,
+                remote_name TEXT NOT NULL,
+                remote_scanlator TEXT,
+                remote_chapter_number REAL NOT NULL,
+                remote_date_upload INTEGER,
+                remote_order INTEGER NOT NULL,
+                remote_memo BLOB NOT NULL,
+                user_read INTEGER NOT NULL,
+                user_bookmark INTEGER NOT NULL,
+                user_last_page_read INTEGER NOT NULL,
+                state_date_fetch INTEGER NOT NULL,
+                UNIQUE(manga_id, remote_url),
+                FOREIGN KEY(manga_id) REFERENCES manga (id)
+                ON DELETE CASCADE
+            )
+            """.trimIndent(),
+            0,
+        )
+        driver.execute(null, "CREATE VIEW historyView AS SELECT 1", 0)
         driver.execute(null, "CREATE VIEW libraryView AS SELECT 1", 0)
+        driver.execute(null, "CREATE VIEW updatesView AS SELECT 1", 0)
 
-        val favId = insertManga(url = "/mig1", title = "Fav", favoriteAt = 1_000L)
-        val nonFavId = insertManga(url = "/mig2", title = "NonFav", favoriteAt = null)
-        val ch1 =
-            insertChapter(favId, "/mc1", scanlator = "Keep", read = true, bookmark = true, upload = 500L, fetch = 600L)
-        insertChapter(favId, "/mc2", scanlator = "Skip", read = false, bookmark = false, upload = 900L, fetch = 900L)
-        insertChapter(nonFavId, "/nc1", scanlator = null, read = false, bookmark = false, upload = 100L, fetch = 100L)
-        database.excluded_scanlatorQueries.insert(favId, "Skip")
+        driver.execute(
+            null,
+            """
+            INSERT INTO manga(
+                id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, remote_memo,
+                user_favorite_at, user_notes, user_reader_flags, user_chapter_flags,
+                state_chapter_fetch_interval, state_initialized
+            ) VALUES
+                (1, 1, '/mig1', 'Fav', 0, 0, X'7B7D', 1000, '', 0, 0, 0, 1),
+                (2, 1, '/mig2', 'NonFav', 0, 0, X'7B7D', NULL, '', 0, 0, 0, 1)
+            """.trimIndent(),
+            0,
+        )
+        driver.execute(
+            null,
+            """
+            INSERT INTO chapter(
+                id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number, remote_date_upload,
+                remote_order, remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch
+            ) VALUES
+                (1, 1, '/mc1', 'Ch 1', 'Keep', 1.0, 500, 1, X'7B7D', 1, 1, 0, 600),
+                (2, 1, '/mc2', 'Ch 2', 'Skip', 2.0, 900, 2, X'7B7D', 0, 0, 0, 900),
+                (3, 2, '/nc1', 'Ch 1', NULL, 1.0, 100, 1, X'7B7D', 0, 0, 0, 100)
+            """.trimIndent(),
+            0,
+        )
+        database.excluded_scanlatorQueries.insert(1L, "Skip")
         database.historyQueries.upsert(
             readAt = Instant.fromEpochMilliseconds(7_777L),
             readDuration = 50L,
-            chapterId = ch1,
+            chapterId = 1L,
         )
 
-        // Execute migrations 23 -> 26 (23.sqm, 24.sqm, 25.sqm).
-        Database.Schema.synchronous().migrate(driver, 23, 26)
+        // Execute migration 26 -> 27 (26.sqm) with foreign_keys OFF like Android SQLite onUpgrade.
+        Database.Schema.synchronous().migrate(driver, 26, 27)
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0)
 
         countSummaryRows() shouldBe 1L
         assertLibraryViewMatchesOracle()
 
         // Verify triggers work after migration.
         insertChapter(
-            favId,
+            1L,
             "/mc3",
             scanlator = "Keep",
             read = false,
@@ -395,8 +483,16 @@ class LibrarySummaryIvmTest {
         // Changing ch2a's chapter number from 2.0 to 3.0 creates a new unique chapter.
         database.chapterQueries.updateRemote(
             remoteName = "Ch 3",
-            remoteScanlator = "GroupA",
-            remoteChapterNumber = 3.0,
+            remoteScanlators = listOf("GroupA"),
+            remoteVolume = null,
+            remoteNumber = "3",
+            remoteLanguage = null,
+            remoteContentAccess = 0L,
+            remoteUnlockAt = null,
+            remoteNote = null,
+            remoteThumbnail = null,
+            remoteStats = ChapterStats(),
+            remoteHasMusic = false,
             remoteOrder = 3L,
             remoteDateUpload = Instant.fromEpochMilliseconds(200L),
             remoteMemo = JsonObject(emptyMap()),
@@ -467,10 +563,21 @@ class LibrarySummaryIvmTest {
             remoteArtist = null,
             remoteDescription = null,
             remoteGenre = null,
-            remoteStatus = 0L,
+            remoteStatus = MangaStatus.Unknown,
             remoteCover = null,
             remoteUpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
             remoteMemo = JsonObject(emptyMap()),
+            remoteAltTitles = emptyList(),
+            remoteBanner = null,
+            remoteLanguage = null,
+            remoteOriginalLanguage = null,
+            remoteContentRating = null,
+            remoteRating = null,
+            remoteReadingMode = null,
+            remoteExternalLinks = emptyList(),
+            remoteExtraInfo = emptyList(),
+            remoteTrackers = emptyMap(),
+            remoteStats = MangaStats(),
             userFavoriteAt = favoriteAt?.let { Instant.fromEpochMilliseconds(it) },
             userNotes = "",
             userReaderFlags = 0L,
@@ -489,9 +596,10 @@ class LibrarySummaryIvmTest {
             """
             INSERT INTO manga(
                 source_id, remote_url, remote_title, remote_status, remote_update_strategy, remote_memo,
+                remote_alt_titles, remote_external_links, remote_extra_info, remote_trackers, remote_stats,
                 user_favorite_at, user_notes, user_reader_flags, user_chapter_flags,
                 state_chapter_fetch_interval, state_initialized
-            ) VALUES (1, ?, ?, 0, 0, X'7B7D', ?, '', 0, 0, 0, 1)
+            ) VALUES (1, ?, ?, 0, 0, X'7B7D', '[]', '[]', '[]', '{}', '{}', ?, '', 0, 0, 0, 1)
             """.trimIndent(),
             3,
         ) {
@@ -519,9 +627,10 @@ class LibrarySummaryIvmTest {
             null,
             """
             INSERT INTO chapter(
-                manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload,
-                remote_order, remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch
-            ) VALUES (?, ?, ?, 1.0, ?, 1, X'7B7D', ?, ?, 0, ?)
+                manga_id, remote_url, remote_name, remote_scanlators, remote_number, remote_date_upload,
+                remote_order, remote_memo, remote_content_access, remote_stats, remote_has_music,
+                user_read, user_bookmark, user_last_page_read, state_date_fetch
+            ) VALUES (?, ?, ?, '[]', '1', ?, 1, X'7B7D', 0, '{}', 0, ?, ?, 0, ?)
             """.trimIndent(),
             7,
         ) {
@@ -549,8 +658,16 @@ class LibrarySummaryIvmTest {
             mangaId = mangaId,
             remoteUrl = url,
             remoteName = url,
-            remoteScanlator = scanlator,
-            remoteChapterNumber = chapterNumber,
+            remoteScanlators = listOfNotNull(scanlator?.takeIf { it.isNotBlank() }),
+            remoteVolume = null,
+            remoteNumber = ChapterRecognition.fromDouble(chapterNumber),
+            remoteLanguage = null,
+            remoteContentAccess = 0L,
+            remoteUnlockAt = null,
+            remoteNote = null,
+            remoteThumbnail = null,
+            remoteStats = ChapterStats(),
+            remoteHasMusic = false,
             remoteDateUpload = upload?.let { Instant.fromEpochMilliseconds(it) },
             remoteOrder = 1L,
             remoteMemo = JsonObject(emptyMap()),
@@ -643,10 +760,12 @@ class LibrarySummaryIvmTest {
                     JOIN chapter ON chapter.id = history.chapter_id
                     WHERE history.manga_id = M.id
                     AND history.read_at IS NOT NULL
-                    AND NOT EXISTS (
-                        SELECT 0 FROM excluded_scanlator
-                        WHERE excluded_scanlator.manga_id = M.id
-                        AND excluded_scanlator.scanlator = chapter.remote_scanlator
+                    AND EXISTS (
+                        SELECT 1
+                        FROM chapter EC
+                        JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                        WHERE EC.id = chapter.id
+                        AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
                     )
                     ORDER BY history.read_at DESC
                     LIMIT 1
@@ -659,19 +778,22 @@ class LibrarySummaryIvmTest {
             LEFT JOIN (
                 SELECT
                     chapter.manga_id,
-                    count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 THEN chapter.remote_chapter_number END)
-                        + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 THEN 1 ELSE 0 END), 0) AS total,
-                    count(DISTINCT CASE WHEN chapter.remote_chapter_number >= 0 AND chapter.user_read = 1 THEN chapter.remote_chapter_number END)
-                        + coalesce(sum(CASE WHEN chapter.remote_chapter_number < 0 AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS readCount,
+                    count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' THEN chapter.remote_number END)
+                        + coalesce(sum(CASE WHEN chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-' THEN 1 ELSE 0 END), 0) AS total,
+                    count(DISTINCT CASE WHEN chapter.remote_number IS NOT NULL AND chapter.remote_number != '' AND substr(chapter.remote_number, 1, 1) != '-' AND chapter.user_read = 1 THEN chapter.remote_number END)
+                        + coalesce(sum(CASE WHEN (chapter.remote_number IS NULL OR chapter.remote_number = '' OR substr(chapter.remote_number, 1, 1) = '-') AND chapter.user_read = 1 THEN 1 ELSE 0 END), 0) AS readCount,
                     max(chapter.remote_date_upload) AS latestUpload,
                     max(chapter.state_date_fetch) AS fetchedAt,
                     sum(chapter.user_bookmark) AS bookmarkCount
                 FROM chapter
-                LEFT JOIN excluded_scanlator
-                ON chapter.manga_id = excluded_scanlator.manga_id
-                AND chapter.remote_scanlator = excluded_scanlator.scanlator
-                WHERE excluded_scanlator.scanlator IS NULL
-                AND chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+                WHERE chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+                AND EXISTS (
+                    SELECT 1
+                    FROM chapter EC
+                    JOIN json_each(iif(json_array_length(EC.remote_scanlators) = 0, '[""]', EC.remote_scanlators)) S
+                    WHERE EC.id = chapter.id
+                    AND S.value NOT IN (SELECT scanlator FROM excluded_scanlator ES WHERE ES.manga_id = EC.manga_id)
+                )
                 GROUP BY chapter.manga_id
             ) AS C ON M.id = C.manga_id
             LEFT JOIN (

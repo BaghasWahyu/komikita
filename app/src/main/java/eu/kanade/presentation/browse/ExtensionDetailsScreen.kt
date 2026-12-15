@@ -58,6 +58,7 @@ import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Eyeglasses2
 import mihon.icons.materialsymbols.rounded.Settings
+import tachiyomi.domain.source.model.legacyLang
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.action_disable_all
 import tachiyomi.i18n.action_enable_all
@@ -444,7 +445,7 @@ private fun SourceSwitchPreference(
         title = if (source.labelAsName) {
             source.source.displayName
         } else {
-            LocaleHelper.getSourceDisplayName(source.source.lang, context)
+            LocaleHelper.getSourceDisplayName(source.source.legacyLang, context)
         },
         widget = {
             Row(

@@ -40,15 +40,15 @@ class StubSourceRepositoryImpl(
         }
     }
 
-    override suspend fun upsertStubSource(id: Long, lang: String, name: String) {
-        database.sourceQueries.upsert(id = id, name = name, language = lang)
+    override suspend fun upsertStubSource(id: Long, language: String, name: String) {
+        database.sourceQueries.upsert(id = id, name = name, language = language)
     }
 
     override suspend fun upsertStubSources(sources: List<StubSource>) {
         if (sources.isEmpty()) return
         database.transaction {
             sources.forEach { source ->
-                database.sourceQueries.upsert(id = source.id, name = source.name, language = source.lang)
+                database.sourceQueries.upsert(id = source.id, name = source.name, language = source.language)
             }
         }
     }
@@ -56,6 +56,6 @@ class StubSourceRepositoryImpl(
     private fun mapStubSource(
         id: Long,
         name: String,
-        lang: String,
-    ): StubSource = StubSource(id = id, lang = lang, name = name)
+        language: String,
+    ): StubSource = StubSource(id = id, language = language, name = name)
 }
