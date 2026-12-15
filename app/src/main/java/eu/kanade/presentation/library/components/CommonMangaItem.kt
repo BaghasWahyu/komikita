@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.rememberHighlightedText
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.presentation.util.sharedMangaCover
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.i18n.MR
@@ -91,11 +92,13 @@ fun MangaCompactGridItem(
     coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
     highlightQuery: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
         onClick = onClick,
         onLongClick = onLongClick,
+        modifier = modifier,
     ) {
         val cover: @Composable (String?) -> Unit = { overlayTitle ->
             MangaGridCover(
@@ -103,6 +106,7 @@ fun MangaCompactGridItem(
                     MangaCover.Book(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .sharedMangaCover(coverData.mangaId)
                             .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                         data = coverData,
                     )
@@ -230,11 +234,13 @@ fun MangaComfortableGridItem(
     onClickContinueReading: (() -> Unit)? = null,
     subtitle: String? = null,
     highlightQuery: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
         onClick = onClick,
         onLongClick = onLongClick,
+        modifier = modifier,
     ) {
         Column {
             MangaGridCover(
@@ -242,6 +248,7 @@ fun MangaComfortableGridItem(
                     MangaCover.Book(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .sharedMangaCover(coverData.mangaId)
                             .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                         data = coverData,
                     )
@@ -409,9 +416,10 @@ fun MangaListItem(
     subtitle: String? = null,
     progress: Float? = null,
     highlightQuery: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .selectedBackground(isSelected)
             .heightIn(min = if (subtitle != null) 96.dp else 56.dp)
             .combinedClickable(
@@ -423,12 +431,18 @@ fun MangaListItem(
     ) {
         if (subtitle != null) {
             MangaCover.Book(
-                modifier = Modifier.height(72.dp).alpha(coverAlpha),
+                modifier = Modifier
+                    .height(72.dp)
+                    .sharedMangaCover(coverData.mangaId)
+                    .alpha(coverAlpha),
                 data = coverData,
             )
         } else {
             MangaCover.Square(
-                modifier = Modifier.size(40.dp).alpha(coverAlpha),
+                modifier = Modifier
+                    .size(40.dp)
+                    .sharedMangaCover(coverData.mangaId)
+                    .alpha(coverAlpha),
                 data = coverData,
             )
         }

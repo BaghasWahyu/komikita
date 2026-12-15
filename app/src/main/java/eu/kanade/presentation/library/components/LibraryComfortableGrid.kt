@@ -56,6 +56,7 @@ internal fun LibraryComfortableGrid(
         ) { libraryItem ->
             val manga = libraryItem.libraryManga.manga
             MangaComfortableGridItem(
+                modifier = Modifier.animateItem(),
                 isSelected = manga.id in selection,
                 title = manga.title,
                 highlightQuery = searchQuery,

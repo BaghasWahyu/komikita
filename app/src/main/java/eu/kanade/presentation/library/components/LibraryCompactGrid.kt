@@ -54,6 +54,7 @@ internal fun LibraryCompactGrid(
         ) { libraryItem ->
             val manga = libraryItem.libraryManga.manga
             MangaCompactGridItem(
+                modifier = Modifier.animateItem(),
                 isSelected = manga.id in selection,
                 title = manga.title.takeIf { showTitle },
                 highlightQuery = searchQuery,

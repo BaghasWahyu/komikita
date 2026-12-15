@@ -1,11 +1,20 @@
 package eu.kanade.presentation.manga.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +85,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.theme.LocalCoverPalette
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import eu.kanade.presentation.theme.colorscheme.ColorContrast
+import eu.kanade.presentation.util.sharedMangaCover
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.util.system.copyToClipboard
@@ -439,7 +449,13 @@ private fun MangaAndSourceTitlesLarge(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         MangaCover.Book(
-            modifier = Modifier.fillMaxWidth(0.65f),
+            modifier = Modifier
+                .fillMaxWidth(0.65f)
+                .sharedMangaCover(
+                    mangaId = manga.id,
+                    requireEnabled = false,
+                    shape = GlassCoverShape,
+                ),
             data = ImageRequest.Builder(LocalContext.current)
                 .data(manga)
                 .crossfade(true)
@@ -484,6 +500,11 @@ private fun MangaAndSourceTitlesSmall(
         MangaCover.Book(
             modifier = Modifier
                 .width(80.dp)
+                .sharedMangaCover(
+                    mangaId = manga.id,
+                    requireEnabled = false,
+                    shape = GlassCoverShape,
+                )
                 .align(Alignment.Top),
             data = ImageRequest.Builder(LocalContext.current)
                 .data(manga)
@@ -828,11 +849,21 @@ private fun RowScope.MangaActionButton(
     highlighted: Boolean = false,
 ) {
     val useGlassUi = LocalGlassUiEnabled.current
-    val containerColor = when {
+    val targetContainerColor = when {
         highlighted -> MaterialTheme.colorScheme.primaryContainer
         useGlassUi -> glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh, alpha = 0.68f)
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
+    val containerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = tween(200),
+        label = "MangaActionContainerColor",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(200),
+        label = "MangaActionContentColor",
+    )
     TextButton(
         onClick = onClick,
         modifier = Modifier.weight(1f).heightIn(min = 66.dp),
@@ -841,21 +872,37 @@ private fun RowScope.MangaActionButton(
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
-            contentColor = color,
+            contentColor = contentColor,
         ),
         onLongClick = onLongClick,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(20.dp),
-            )
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = {
+                    val enter = fadeIn(tween(150)) + scaleIn(
+                        initialScale = 0.78f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    )
+                    val exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.78f)
+                    enter.togetherWith(exit)
+                },
+                label = "MangaActionIcon",
+            ) { targetIcon ->
+                Icon(
+                    imageVector = targetIcon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = title,
-                color = color,
+                color = contentColor,
                 fontSize = 11.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
