@@ -1,5 +1,12 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Icon
@@ -40,24 +47,51 @@ fun ReaderBottomBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClickReadingMode) {
-            Icon(
-                imageVector = readingMode.icon,
-                contentDescription = stringResource(MR.strings.viewer),
-            )
+            AnimatedContent(
+                targetState = readingMode.icon,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150)))
+                        .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.82f, animationSpec = tween(100)))
+                },
+                label = "ReadingModeIcon",
+            ) { icon ->
+                Icon(
+                    imageVector = icon,
+                    contentDescription = stringResource(MR.strings.viewer),
+                )
+            }
         }
 
         IconButton(onClick = onClickOrientation) {
-            Icon(
-                imageVector = orientation.icon,
-                contentDescription = stringResource(MR.strings.rotation_type),
-            )
+            AnimatedContent(
+                targetState = orientation.icon,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150)))
+                        .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.82f, animationSpec = tween(100)))
+                },
+                label = "OrientationIcon",
+            ) { icon ->
+                Icon(
+                    imageVector = icon,
+                    contentDescription = stringResource(MR.strings.rotation_type),
+                )
+            }
         }
 
         IconButton(onClick = onClickCropBorder) {
-            Icon(
-                imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
-                contentDescription = stringResource(MR.strings.pref_crop_borders),
-            )
+            AnimatedContent(
+                targetState = cropEnabled,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150)))
+                        .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.82f, animationSpec = tween(100)))
+                },
+                label = "CropBorderIcon",
+            ) { enabled ->
+                Icon(
+                    imageVector = if (enabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
+                    contentDescription = stringResource(MR.strings.pref_crop_borders),
+                )
+            }
         }
 
         IconButton(onClick = onClickSettings) {

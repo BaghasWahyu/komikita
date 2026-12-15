@@ -200,14 +200,20 @@ fun ReaderAppBars(
             exit = slideOutVertically(readerBarsSlideAnimationSpec) { it } + fadeOut(readerBarsFadeAnimationSpec),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
-                if (showAutoScrollControls && chapterNavigatorType.isHorizontal()) {
+                AnimatedVisibility(
+                    visible = showAutoScrollControls && chapterNavigatorType.isHorizontal(),
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.Right)
+                        .windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Right)),
+                    enter = slideInVertically(readerBarsSlideAnimationSpec) { it / 2 } +
+                        fadeIn(readerBarsFadeAnimationSpec),
+                    exit = slideOutVertically(readerBarsSlideAnimationSpec) { it / 2 } +
+                        fadeOut(readerBarsFadeAnimationSpec),
+                ) {
                     AutoScrollControls(
                         onFaster = onAutoScrollFaster,
                         onStart = onStartAutoScroll,
                         onSlower = onAutoScrollSlower,
-                        modifier = Modifier
-                            .align(AbsoluteAlignment.Right)
-                            .windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Right)),
                     )
                 }
                 if (chapterNavigatorType.isHorizontal()) {
