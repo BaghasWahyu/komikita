@@ -1,6 +1,13 @@
 package eu.kanade.presentation.manga.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -61,29 +68,39 @@ fun ChapterDownloadIndicator(
     onClick: (ChapterDownloadAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (val downloadState = downloadStateProvider()) {
-        Download.State.NOT_DOWNLOADED -> NotDownloadedIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
-        Download.State.QUEUE, Download.State.DOWNLOADING -> DownloadingIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            downloadState = downloadState,
-            downloadProgressProvider = downloadProgressProvider,
-            onClick = onClick,
-        )
-        Download.State.DOWNLOADED -> DownloadedIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
-        Download.State.ERROR -> ErrorIndicator(
-            enabled = enabled,
-            modifier = modifier,
-            onClick = onClick,
-        )
+    AnimatedContent(
+        targetState = downloadStateProvider(),
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(initialScale = 0.82f, animationSpec = tween(180)))
+                .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.82f, animationSpec = tween(120)))
+        },
+        contentKey = { state ->
+            // Keep the progress indicator mounted when transitioning from queued to active download
+            if (state == Download.State.QUEUE) Download.State.DOWNLOADING else state
+        },
+        label = "ChapterDownloadIndicator",
+    ) { downloadState ->
+        when (downloadState) {
+            Download.State.NOT_DOWNLOADED -> NotDownloadedIndicator(
+                enabled = enabled,
+                onClick = onClick,
+            )
+            Download.State.QUEUE, Download.State.DOWNLOADING -> DownloadingIndicator(
+                enabled = enabled,
+                downloadState = downloadState,
+                downloadProgressProvider = downloadProgressProvider,
+                onClick = onClick,
+            )
+            Download.State.DOWNLOADED -> DownloadedIndicator(
+                enabled = enabled,
+                onClick = onClick,
+            )
+            Download.State.ERROR -> ErrorIndicator(
+                enabled = enabled,
+                onClick = onClick,
+            )
+        }
     }
 }
 

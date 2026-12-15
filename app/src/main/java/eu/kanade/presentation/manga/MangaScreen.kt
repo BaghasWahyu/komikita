@@ -826,10 +826,14 @@ private fun LazyListScope.sharedChapterItems(
 
         when (item) {
             is ChapterList.MissingCount -> {
-                MissingChapterCountListItem(count = item.count)
+                MissingChapterCountListItem(
+                    count = item.count,
+                    modifier = Modifier.animateItem(),
+                )
             }
             is ChapterList.Item -> {
                 MangaChapterListItem(
+                    modifier = Modifier.animateItem(),
                     title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
                         stringResource(
                             MR.strings.display_mode_chapter,
