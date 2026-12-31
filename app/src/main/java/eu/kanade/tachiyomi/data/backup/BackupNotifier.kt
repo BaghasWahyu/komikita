@@ -31,7 +31,7 @@ import tachiyomi.i18n.restoring_backup
 import tachiyomi.i18n.restoring_backup_error
 import tachiyomi.i18n.syncing_library
 import java.io.File
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration
 import mihon.icons.materialsymbols.R as MaterialSymbolsR
 
 @Inject
@@ -150,7 +150,7 @@ class BackupNotifier(
     }
 
     fun showRestoreComplete(
-        time: Long,
+        duration: Duration,
         errorCount: Int,
         path: String?,
         file: String?,
@@ -164,11 +164,9 @@ class BackupNotifier(
 
         context.cancelNotification(Notifications.ID_RESTORE_PROGRESS)
 
-        val timeString = context.stringResource(
-            MR.strings.restore_duration,
-            time.milliseconds.inWholeMinutes,
-            time.milliseconds.inWholeSeconds - (time.milliseconds.inWholeMinutes * 60),
-        )
+        val timeString = duration.toComponents { minutes, seconds, _ ->
+            context.stringResource(MR.strings.restore_duration, minutes, seconds)
+        }
 
         with(completeNotificationBuilder) {
             setContentTitle(contentTitle)

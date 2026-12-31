@@ -31,7 +31,7 @@ interface SecureActivityDelegate {
          *
          * Always require unlock if app is killed.
          */
-        private var requireUnlock = true
+        internal var requireUnlock = true
         private var backgroundedAt: Long? = null
 
         fun onApplicationStopped(context: Context) {

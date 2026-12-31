@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,6 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
+
+/**
+ * Whether the [AdaptiveSheet] around the content has opened. Don't animate the content's size before that, as every
+ * size change restarts the opening animation of [ModalBottomSheet] and holds the sheet back.
+ */
+val LocalSheetOpened = compositionLocalOf { true }
 
 @Composable
 fun AdaptiveSheet(
@@ -99,9 +108,13 @@ fun AdaptiveSheet(
             }
         }
     } else {
+        val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = sheetState,
             sheetMaxWidth = 460.dp,
             sheetGesturesEnabled = enableImplicitDismiss,
             containerColor = containerColor,
@@ -112,8 +125,10 @@ fun AdaptiveSheet(
                 shouldDismissOnClickOutside = enableImplicitDismiss,
             ),
         ) {
-            Box(modifier = modifier) {
-                content()
+            CompositionLocalProvider(LocalSheetOpened provides (sheetState.currentValue == SheetValue.Expanded)) {
+                Box(modifier = modifier) {
+                    content()
+                }
             }
         }
     }

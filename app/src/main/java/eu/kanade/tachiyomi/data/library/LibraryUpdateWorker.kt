@@ -39,7 +39,8 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -86,7 +87,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 @OptIn(ExperimentalAtomicApi::class)
 class LibraryUpdateWorker(private val context: Context, workerParams: WorkerParameters) :
@@ -233,7 +233,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         }
     }
 
-    private fun filterManga(listToUpdate: List<LibraryManga>, fetchWindowUpperBound: Instant): List<LibraryManga> {
+    private fun filterManga(listToUpdate: List<LibraryManga>, fetchWindowUpperBound: LocalDate): List<LibraryManga> {
         val restrictions = libraryPreferences.autoUpdateMangaRestrictions.get()
 
         return listToUpdate
@@ -280,8 +280,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val newUpdates = Collections.synchronizedList(mutableListOf<Pair<Manga, Array<Chapter>>>())
         val failedUpdates = Collections.synchronizedList(mutableListOf<Pair<Manga, String?>>())
         val hasDownloads = AtomicBoolean(false)
-        val timeZone = TimeZone.currentSystemDefault()
-        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+        val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date
+        val fetchWindow = fetchInterval.getWindow(today)
         val updateDetails = libraryPreferences.autoUpdateMetadata.get()
         val allManga = mutableListOf<LibraryManga>()
         val categoriesByMangaId = ConcurrentHashMap<Long, List<Long>>()
@@ -383,7 +383,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     private suspend fun updateManga(
         manga: Manga,
         updateDetails: Boolean,
-        fetchWindow: ClosedRange<Instant>,
+        fetchWindow: ClosedRange<LocalDate>,
     ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 

@@ -18,7 +18,6 @@ import tachiyomi.i18n.dropped
 import tachiyomi.i18n.on_hold
 import tachiyomi.i18n.plan_to_read
 import tachiyomi.i18n.reading
-import kotlin.time.Clock
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 @Inject
@@ -63,9 +62,6 @@ class Comick(
     ): Track {
         if (track.status != COMPLETED && track.status != READING && didReadChapter) {
             track.status = READING
-            if (track.last_chapter_read == 1.0) {
-                track.started_reading_date = Clock.System.now().toEpochMilliseconds()
-            }
         }
 
         return api.updateLibManga(track)

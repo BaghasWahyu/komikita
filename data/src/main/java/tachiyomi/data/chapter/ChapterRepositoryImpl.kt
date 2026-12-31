@@ -72,8 +72,7 @@ class ChapterRepositoryImpl(
                     remoteMemo = chapter.memo,
                 )
                     .awaitAsOneOrNull()
-                    ?: return@mapNotNull null
-                chapter.copy(id = chapterId)
+                chapterId?.let { chapter.copy(id = it) }
             }
             updated.forEach { chapterUpdate ->
                 database.chapterQueries.updateRemote(

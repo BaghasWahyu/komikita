@@ -51,8 +51,10 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /**
  * Cache where we dump the downloads directory from the filesystem. This class is needed because
@@ -79,12 +81,12 @@ class DownloadCache(
      * The interval after which this cache should be invalidated. 1 hour shouldn't cause major
      * issues, as the cache is only used for UI feedback.
      */
-    private val renewInterval = 1.hours.inWholeMilliseconds
+    private val renewInterval = 1.hours
 
     /**
-     * The last time the cache was refreshed.
+     * The last time the cache was refreshed, or null when it has to be.
      */
-    private var lastRenew = 0L
+    private var lastRenew: Instant? = null
     private var renewalJob: Job? = null
     private val initJob: Job
 
@@ -119,7 +121,7 @@ class DownloadCache(
                             protoBuf.decodeFromByteArray<RootDirectory>(it.readBytes())
                         }
                         rootDownloadsDir = diskCache
-                        lastRenew = System.currentTimeMillis()
+                        lastRenew = Clock.System.now()
                     }
                 } catch (e: Throwable) {
                     logcat(LogPriority.ERROR, e) { "Failed to initialize from disk cache" }
@@ -373,7 +375,7 @@ class DownloadCache(
     }
 
     fun invalidateCache() {
-        lastRenew = 0L
+        lastRenew = null
         renewalJob?.cancel()
         renewCache(deleteDiskCache = true)
     }
@@ -383,7 +385,8 @@ class DownloadCache(
      */
     private fun renewCache(deleteDiskCache: Boolean = false) {
         // Avoid renewing cache if in the process nor too often
-        if (lastRenew + renewInterval >= System.currentTimeMillis() || renewalJob?.isActive == true) {
+        val isRecent = lastRenew?.let { it + renewInterval >= Clock.System.now() } ?: false
+        if (isRecent || renewalJob?.isActive == true) {
             return
         }
 
@@ -392,7 +395,7 @@ class DownloadCache(
             initJob.join()
             if (deleteDiskCache) diskCacheFile.delete()
 
-            if (lastRenew == 0L) {
+            if (lastRenew == null) {
                 _isInitializing.emit(true)
             }
 
@@ -481,7 +484,7 @@ class DownloadCache(
                     logcat(LogPriority.ERROR, exception) { "DownloadCache: failed to create cache" }
                 }
                 // A cancelled renewal (e.g. from invalidateCache) must not hold off the one replacing it
-                if (exception !is CancellationException) lastRenew = System.currentTimeMillis()
+                if (exception !is CancellationException) lastRenew = Clock.System.now()
                 notifyChanges()
             }
         }
