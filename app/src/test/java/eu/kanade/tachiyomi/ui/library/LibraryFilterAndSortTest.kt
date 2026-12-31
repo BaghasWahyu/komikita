@@ -192,7 +192,7 @@ class LibraryFilterAndSortTest {
     }
 
     @Test
-    fun `preserveOrder keeps semantic search ranking intact`() {
+    fun `preserveOrder keeps ranked search order intact`() {
         val engine = LibraryFilterAndSort()
         val items = listOf(
             item(3L, "Zebra", categories = listOf(1L)),

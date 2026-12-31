@@ -27,7 +27,6 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -50,13 +49,11 @@ import kotlinx.coroutines.withContext
 import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
-import mihon.feature.library.LibrarySemanticSearch
 import mihon.feature.library.rank
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -101,15 +98,12 @@ class LibraryViewModel(
     private val downloadManager: DownloadManager,
     private val downloadCache: DownloadCache,
     private val trackerManager: TrackerManager,
-    private val semanticSearch: LibrarySemanticSearch,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
     private val filterAndSort = LibraryFilterAndSort()
 
-    private val search = MutableStateFlow(Search())
-
-    val supportsSemanticSearch = semanticSearch.isSupported
+    private val search = MutableStateFlow<String?>(null)
 
     private val selection = MutableStateFlow(emptySet</* Manga */ Long>())
 
@@ -180,7 +174,7 @@ class LibraryViewModel(
     // Shared separately so search, selection and dialog changes still reach [state] before the
     // first query result
     private val library = combine(
-        search.debounce { if (it.byMeaning) 0L else 250L },
+        search.debounce(250L),
         getCategories.subscribe(),
         getFavoritesFlow(),
         combine(tracks, getTrackingFiltersFlow(), ::Pair),
@@ -198,35 +192,16 @@ class LibraryViewModel(
         ) to search
     }
         .distinctUntilChanged()
-        .transformLatest { (data, search) ->
-            val query = search.query
-            when {
-                query.isNullOrEmpty() -> emit(data.groupAndSort())
-                !search.byMeaning -> {
-                    val queryNode = QueryNode.from(query)
-                    val ranked = queryNode.rank(data.favorites)
-                    emit(
-                        data.copy(favorites = ranked.items)
-                            .groupAndSort(preserveOrder = ranked.hasRelevanceSpread),
-                    )
-                }
-                search.attempt == 0 -> emit(data.groupAndSort())
-                else -> {
-                    emit(data.copy(favorites = emptyList()).groupAndSort(search, SemanticSearchStatus.Searching))
-                    val ranked = try {
-                        semanticSearch.rank(query.trim(), data.favorites)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logcat { "Semantic search failed: ${e.javaClass.simpleName}" }
-                        null
-                    } catch (e: LinkageError) {
-                        logcat { "Semantic search unavailable: ${e.javaClass.simpleName}" }
-                        null
-                    }
-                    val status = if (ranked != null) SemanticSearchStatus.Results else SemanticSearchStatus.Failed
-                    emit(data.copy(favorites = ranked.orEmpty()).groupAndSort(search, status))
-                }
+        .transformLatest { (data, query) ->
+            if (query.isNullOrEmpty()) {
+                emit(data.groupAndSort())
+            } else {
+                val queryNode = QueryNode.from(query)
+                val ranked = queryNode.rank(data.favorites)
+                emit(
+                    data.copy(favorites = ranked.items)
+                        .groupAndSort(preserveOrder = ranked.hasRelevanceSpread),
+                )
             }
         }
         .flowOn(Dispatchers.Default)
@@ -236,16 +211,10 @@ class LibraryViewModel(
         library,
         combine(search, selection, dialog, ::Triple),
         combine(activeCategoryIndex, displayPreferences, hasActiveFilters, ::Triple),
-    ) { library, (search, selection, dialog), (activeCategoryIndex, display, hasActiveFilters) ->
+    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display, hasActiveFilters) ->
         State(
             isLoading = library == null,
-            searchQuery = search.query,
-            searchByMeaning = search.byMeaning,
-            semanticSearchStatus = if (search.attempt != 0) {
-                library?.semanticSearchStatus.takeIf { library?.search == search } ?: SemanticSearchStatus.Searching
-            } else {
-                null
-            },
+            searchQuery = searchQuery,
             selection = selection,
             hasActiveFilters = hasActiveFilters,
             showCategoryTabs = display.showCategoryTabs,
@@ -268,18 +237,10 @@ class LibraryViewModel(
     private data class Library(
         val data: LibraryData,
         val groupedFavorites: Map<Category, List<LibraryItem>>,
-        val search: Search?,
-        val semanticSearchStatus: SemanticSearchStatus?,
     )
 
-    private data class Search(val query: String? = null, val byMeaning: Boolean = false, val attempt: Int = 0)
-
-    enum class SemanticSearchStatus { Searching, Results, Failed }
-
     private fun LibraryData.groupAndSort(
-        search: Search? = null,
-        status: SemanticSearchStatus? = null,
-        preserveOrder: Boolean = status == SemanticSearchStatus.Results,
+        preserveOrder: Boolean = false,
     ): Library {
         val groupedItems = filterAndSort.groupAndSort(
             items = favorites,
@@ -290,7 +251,7 @@ class LibraryViewModel(
             randomSortSeed = libraryPreferences.randomSortSeed.get(),
             trackersProvider = { trackerManager.getAll(loggedInTrackerIds) },
         )
-        return Library(this, groupedItems, search, status)
+        return Library(this, groupedItems)
     }
 
     private fun List<LibraryItem>.applyFilters(
@@ -637,21 +598,11 @@ class LibraryViewModel(
     }
 
     fun search(query: String?) {
-        search.update { it.copy(query = query, attempt = 0) }
+        search.value = query
     }
 
     fun searchByKeyword(query: String) {
-        search.value = Search(query)
-    }
-
-    fun toggleSearchByMeaning() {
-        search.update { it.copy(byMeaning = !it.byMeaning, attempt = 0) }
-    }
-
-    fun submitSemanticSearch() {
-        search.update {
-            if (it.byMeaning && !it.query.isNullOrBlank()) it.copy(attempt = it.attempt + 1) else it
-        }
+        search.value = query
     }
 
     fun updateActiveCategoryIndex(index: Int) {
@@ -744,8 +695,6 @@ class LibraryViewModel(
         val isInitialized: Boolean = false,
         val isLoading: Boolean = true,
         val searchQuery: String? = null,
-        val searchByMeaning: Boolean = false,
-        val semanticSearchStatus: SemanticSearchStatus? = null,
         val selection: Set</* Manga */ Long> = setOf(),
         val hasActiveFilters: Boolean = false,
         val showCategoryTabs: Boolean = false,

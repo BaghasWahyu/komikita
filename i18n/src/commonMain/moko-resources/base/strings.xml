@@ -245,9 +245,9 @@
     <string name="pref_category_theme">Theme</string>
     <string name="pref_app_theme">App theme</string>
     <string name="pref_appearance_style">Appearance style</string>
-    <string name="pref_appearance_style_glass">Glass UI</string>
-    <string name="pref_appearance_style_glass_warning">Glass UI adds blur to some areas and increases power use, especially while scrolling.</string>
-    <string name="pref_appearance_style_glass_unavailable">Blur requires Android 12 or later. On this device, Glass UI uses translucent surfaces without blur.</string>
+    <string name="pref_appearance_style_glass">Frosted Glass</string>
+    <string name="pref_appearance_style_glass_warning">Frosted Glass adds blur to some areas and increases power use, especially while scrolling.</string>
+    <string name="pref_appearance_style_glass_unavailable">Blur requires Android 12 or later. On this device, Frosted Glass uses translucent surfaces without blur.</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -1155,9 +1155,6 @@
     <string name="komikita_category_update_added">Category added to the current update</string>
     <string name="komikita_category_update_already_included">This category is already part of the current update</string>
     <string name="komikita_search_library">Search your library</string>
-    <string name="komikita_search_meaning">Search by meaning</string>
-    <string name="komikita_search_meaning_model">Describe the story and press Search. The first search downloads a 184 MB model.</string>
-    <string name="komikita_search_meaning_error">Could not search by meaning. If this is your first search, check your internet connection and try again.</string>
     <string name="komikita_your_collection">Your collection</string>
     <string name="komikita_continue_reading">Continue reading</string>
     <string name="komikita_reading_progress">Read %1$d of %2$d chapters</string>

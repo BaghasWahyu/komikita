@@ -54,7 +54,9 @@ fun DropdownMenu(
         scrollState = scrollState,
         properties = properties,
         shape = if (useGlassUi) MaterialTheme.shapes.medium else MenuDefaults.shape,
-        containerColor = if (useGlassUi) glassSurfaceColor(alpha = 0.88f) else MenuDefaults.containerColor,
+        containerColor = if (useGlassUi) glassSurfaceColor(alpha = 0.90f) else MenuDefaults.containerColor,
+        tonalElevation = if (useGlassUi) 0.dp else MenuDefaults.TonalElevation,
+        shadowElevation = if (useGlassUi) 8.dp else MenuDefaults.ShadowElevation,
         border = if (useGlassUi) glassBorder() else null,
         content = content,
     )

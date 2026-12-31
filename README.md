@@ -26,7 +26,7 @@ KomiKita is an open-source Android app for reading manga, comics, and webtoons. 
 
 Actual app screenshots with original demo titles. [Reproduce the demo](tools/demo/README.md).
 
-[Mihon](https://github.com/mihonapp/mihon) carries on the Tachiyomi codebase. KomiKita is a Mihon fork that adds Glass UI and custom themes, a unified Activity tab, semantic library search, a Continue reading carousel, library visibility controls, a WebView ad blocker, and in-app updates. Its separate application ID lets you install it alongside Mihon.
+[Mihon](https://github.com/mihonapp/mihon) carries on the Tachiyomi codebase. KomiKita is a Mihon fork that adds Frosted Glass and custom themes, a unified Activity tab, a Continue reading carousel, library visibility controls, a WebView ad blocker, and in-app updates. Its separate application ID lets you install it alongside Mihon.
 
 ## Contents
 
@@ -49,7 +49,6 @@ Actual app screenshots with original demo titles. [Reproduce the demo](tools/dem
 | Appearance & themes | Includes **KomiKita Warm** and **Mint Ink** themes alongside built-in palettes, plus an optional **Glass** appearance style with translucent surfaces and backdrop-blurred navigation. |
 | Reader | Choose page or webtoon mode. Set the reading direction, theme, and controls in the reader. |
 | Library | Create categories, search and filter titles, and switch between grid and list views. |
-| Semantic search | Search your library by meaning using an on-device MediaPipe embedding model directly from the library toolbar. |
 | Continue reading | Swipe through up to five recommendations. Keep reading your latest title or pick another recent read or update. New chapter notifications also offer a Continue reading action. |
 | Activity tab | Combines **Updates** and **History** into a single tab with a quick switcher. |
 | Offline and local reading | Download chapters or open comics stored on your device. |

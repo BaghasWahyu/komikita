@@ -65,6 +65,7 @@ import tachiyomi.i18n.notification_chapters_generic
 import tachiyomi.i18n.update_check_notification_ext_updates
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.glassSurfaceColor
 
 @Serializable
 sealed interface TopLevelRoute : NavKey {
@@ -160,7 +161,7 @@ fun HomeScreen() {
         state = navigationSuiteState,
         navigationSuiteColors = NavigationSuiteDefaults.colors(
             navigationRailContainerColor = if (useGlassUi) {
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.84f)
+                glassSurfaceColor(baseColor = MaterialTheme.colorScheme.surfaceContainerLow, alpha = 0.84f)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },

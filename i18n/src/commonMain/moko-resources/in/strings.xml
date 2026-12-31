@@ -504,9 +504,9 @@
     <string name="theme_monet">Dinamis</string>
     <string name="pref_app_theme">Tema aplikasi</string>
     <string name="pref_appearance_style">Gaya tampilan</string>
-    <string name="pref_appearance_style_glass">Glass UI</string>
-    <string name="pref_appearance_style_glass_warning">Glass UI menambahkan efek blur di beberapa area dan meningkatkan penggunaan daya, terutama saat menggulir.</string>
-    <string name="pref_appearance_style_glass_unavailable">Efek blur memerlukan Android 12 atau yang lebih baru. Di perangkat ini, Glass UI memakai permukaan semi-transparan tanpa blur.</string>
+    <string name="pref_appearance_style_glass">Frosted Glass</string>
+    <string name="pref_appearance_style_glass_warning">Frosted Glass menambahkan efek blur di beberapa area dan meningkatkan penggunaan daya, terutama saat menggulir.</string>
+    <string name="pref_appearance_style_glass_unavailable">Efek blur memerlukan Android 12 atau yang lebih baru. Di perangkat ini, Frosted Glass memakai permukaan semi-transparan tanpa blur.</string>
     <string name="label_background_activity">Aktivitas latar belakang</string>
     <string name="pref_lowest">Terendah</string>
     <string name="pref_low">Rendah</string>
@@ -973,9 +973,6 @@
     <string name="komikita_category_update_added">Kategori ditambahkan ke pembaruan yang sedang berjalan</string>
     <string name="komikita_category_update_already_included">Kategori ini sudah termasuk dalam pembaruan yang sedang berjalan</string>
     <string name="komikita_search_library">Cari di perpustakaan</string>
-    <string name="komikita_search_meaning">Cari berdasarkan makna</string>
-    <string name="komikita_search_meaning_model">Deskripsikan ceritanya, lalu tekan Cari. Pencarian pertama mengunduh model 184 MB.</string>
-    <string name="komikita_search_meaning_error">Pencarian semantik gagal. Jika ini pencarian pertama, periksa koneksi internet lalu coba lagi.</string>
     <string name="komikita_your_collection">Koleksimu</string>
     <string name="komikita_continue_reading">Lanjutkan membaca</string>
     <string name="komikita_reading_progress">Dibaca %1$d dari %2$d chapter</string>

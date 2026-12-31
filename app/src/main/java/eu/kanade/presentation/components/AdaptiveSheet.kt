@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import mihon.presentation.core.util.isTabletUi
 import tachiyomi.presentation.core.theme.glassBorder
+import tachiyomi.presentation.core.theme.glassSurfaceColor
 import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
 
 /**
@@ -30,7 +31,7 @@ fun AdaptiveSheet(
         enableImplicitDismiss = enableImplicitDismiss,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
-        containerColor = if (useGlassUi) sheetColor.copy(alpha = 0.90f) else sheetColor,
+        containerColor = if (useGlassUi) glassSurfaceColor(sheetColor, alpha = 0.90f) else sheetColor,
         contentColor = colors.onSurface,
         border = if (useGlassUi) glassBorder() else null,
     ) {

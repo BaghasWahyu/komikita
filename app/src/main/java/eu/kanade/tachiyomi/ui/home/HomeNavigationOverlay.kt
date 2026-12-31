@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import tachiyomi.presentation.core.components.material.LocalScaffoldOverlayInsets
 import tachiyomi.presentation.core.theme.GlassDockShape
 import tachiyomi.presentation.core.theme.glassBorder
+import tachiyomi.presentation.core.theme.glassSurfaceColor
+import tachiyomi.presentation.core.theme.isLightTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -102,9 +104,14 @@ internal fun HomeNavigationOverlay(
                         .clip(GlassDockShape)
                         .border(glassBorder(), GlassDockShape),
                     colors = NavigationSuiteDefaults.colors(
-                        navigationBarContainerColor = colorScheme.surfaceContainerLow.copy(
-                            alpha = if (blurEnabled) 0.78f else 0.92f,
-                        ),
+                        navigationBarContainerColor = if (isLightTheme()) {
+                            Color.White.copy(alpha = if (blurEnabled) 0.84f else 0.94f)
+                        } else {
+                            glassSurfaceColor(
+                                baseColor = colorScheme.surfaceContainerLow,
+                                alpha = if (blurEnabled) 0.72f else 0.90f,
+                            )
+                        },
                         navigationBarContentColor = colorScheme.onSurface,
                     ),
                     content = navigationItems,
@@ -121,7 +128,7 @@ private fun Modifier.blurNavigationBackdrop(
     shape: Shape,
     background: Color,
 ): Modifier = drawWithCache {
-    val radius = 16.dp.toPx()
+    val radius = 24.dp.toPx()
     blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
     val clipPath = if (!barBounds.isEmpty) {
         Path().apply {

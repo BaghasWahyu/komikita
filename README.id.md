@@ -49,7 +49,6 @@ KomiKita berawal dari [Mihon](https://github.com/mihonapp/mihon), penerus basis 
 | Tampilan dan tema | Menyertakan tema **KomiKita Warm** dan **Mint Ink** bersama palet bawaan lainnya, serta gaya tampilan **Glass** opsional dengan permukaan transparan dan navigasi blur. |
 | Pembaca | Pilih mode halaman atau webtoon. Arah baca, tema, dan kontrol bisa diatur dari pembaca. |
 | Perpustakaan | Buat kategori, cari dan filter judul, lalu pilih tampilan grid atau daftar. |
-| Pencarian semantik | Cari judul di perpustakaan berdasarkan makna menggunakan model embedding MediaPipe di perangkat langsung dari bilah pencarian. |
 | Lanjutkan Membaca | Geser hingga lima rekomendasi: bacaan terakhir, bacaan lain yang baru dibuka, atau komik dengan chapter baru. Notifikasi chapter baru juga memiliki tombol Lanjutkan membaca. |
 | Tab Aktivitas | Menggabungkan **Pembaruan** dan **Riwayat** dalam satu tab dengan pengalih cepat. |
 | Bacaan offline dan lokal | Unduh chapter atau buka komik yang tersimpan di perangkat. |

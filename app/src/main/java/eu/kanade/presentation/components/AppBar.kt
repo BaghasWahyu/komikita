@@ -68,6 +68,7 @@ import tachiyomi.i18n.action_reset
 import tachiyomi.i18n.action_search
 import tachiyomi.i18n.action_search_hint
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.glassSurfaceColor
 import tachiyomi.presentation.core.util.clearFocusOnSoftKeyboardHide
 import tachiyomi.presentation.core.util.runOnEnterKeyPressed
 import tachiyomi.presentation.core.util.secondaryItemAlpha
@@ -171,11 +172,11 @@ fun AppBar(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = when {
                     backgroundColor != null -> backgroundColor
-                    useGlassUi -> defaultContainerColor.copy(alpha = 0.84f)
+                    useGlassUi -> glassSurfaceColor(defaultContainerColor, alpha = 0.86f)
                     else -> defaultContainerColor
                 },
                 scrolledContainerColor = if (applyDefaultGlass) {
-                    colors.surfaceContainerHigh.copy(alpha = 0.88f)
+                    glassSurfaceColor(colors.surfaceContainerHigh, alpha = 0.90f)
                 } else {
                     Color.Unspecified
                 },
