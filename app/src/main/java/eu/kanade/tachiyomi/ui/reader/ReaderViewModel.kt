@@ -760,6 +760,20 @@ class ReaderViewModel(
     }
 
     /**
+     * Called from the activity to load and set the selected chapter as active.
+     */
+    suspend fun loadChapter(chapterId: Long) {
+        if (!::chapterList.isInitialized) return
+        val target = chapterList.find { it.chapter.id == chapterId } ?: return
+        if (target == getCurrentChapter()) return
+
+        updateHistory()
+        restartReadTimer()
+        chapterPageIndex = -1
+        loadAdjacent(target)
+    }
+
+    /**
      * Returns the currently active chapter.
      */
     private fun getCurrentChapter(): ReaderChapter? {
@@ -903,6 +917,14 @@ class ReaderViewModel(
 
     fun showMenus(visible: Boolean) {
         mutableState.update { it.copy(menuVisible = visible) }
+    }
+
+    fun openChapterListDialog() {
+        if (!::chapterList.isInitialized || chapterList.isEmpty()) return
+        val chapters = chapterList.map { it.chapter }.let { list ->
+            if (manga?.sortDescending() == true) list.reversed() else list
+        }
+        mutableState.update { it.copy(dialog = Dialog.ChapterList(chapters)) }
     }
 
     fun openReadingModeSelectDialog() {
@@ -1101,6 +1123,7 @@ class ReaderViewModel(
         data object ReadingModeSelect : Dialog
         data object OrientationModeSelect : Dialog
         data class PageActions(val page: ReaderPage) : Dialog
+        data class ChapterList(val chapters: List<Chapter>) : Dialog
     }
 
     sealed interface Event {

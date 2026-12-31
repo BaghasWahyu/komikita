@@ -72,6 +72,7 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
+import eu.kanade.presentation.reader.ReaderChapterListDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderNavigationOverlay
 import eu.kanade.presentation.reader.ReaderNavigationOverlayState
@@ -391,6 +392,14 @@ class ReaderActivity : BaseActivity() {
                                 requestStoragePermission.launch(LEGACY_STORAGE_PERMISSION)
                             }
                         },
+                    )
+                }
+                is ReaderViewModel.Dialog.ChapterList -> {
+                    ReaderChapterListDialog(
+                        chapters = dialog.chapters,
+                        currentChapterId = state.currentChapter?.chapter?.id,
+                        onChapterSelected = ::loadChapter,
+                        onDismissRequest = onDismissRequest,
                     )
                 }
                 null -> {}
@@ -753,6 +762,7 @@ class ReaderActivity : BaseActivity() {
             onStartAutoScroll = ::startAutoScroll,
             onAutoScrollSlower = { changeAutoScrollInterval(1) },
 
+            onClickChapterList = viewModel::openChapterListDialog,
             readingMode = ReadingMode.fromPreference(
                 viewModel.getMangaReadingMode(resolveDefault = false),
             ),
@@ -914,6 +924,26 @@ class ReaderActivity : BaseActivity() {
         lifecycleScope.launch {
             viewModel.loadPreviousChapter()
             moveToPageIndex(0)
+        }
+    }
+
+    /**
+     * Tells the presenter to load the selected chapter and mark it as active.
+     */
+    private fun loadChapter(chapterId: Long) {
+        viewModel.closeDialog()
+        if (chapterId == viewModel.state.value.currentChapter?.chapter?.id) return
+        isAutoScrolling = false
+        lifecycleScope.launch {
+            viewModel.loadChapter(chapterId)
+            val currentChapter = viewModel.state.value.currentChapter
+            val pages = currentChapter?.pages
+            val targetPage = if (currentChapter != null && !currentChapter.chapter.read && !pages.isNullOrEmpty()) {
+                currentChapter.chapter.lastPageRead.coerceIn(0, pages.lastIndex)
+            } else {
+                0
+            }
+            moveToPageIndex(targetPage)
         }
     }
 
