@@ -74,6 +74,18 @@ private val CompactTitlePadding = 6.dp
 private val GridTitleFontSize = 12.sp
 
 private const val GRID_SELECTED_COVER_ALPHA = 0.76f
+private val CoverTextOverlayBrush = Brush.verticalGradient(
+    0f to Color.Transparent,
+    1f to Color(0xCC000000),
+)
+
+@Composable
+internal fun shouldPlaceCompactTitleBelowCover(cellWidth: Dp): Boolean {
+    val buttonWidth = CompactButtonSize + CompactButtonPadding * 2
+    val titleWidth = cellWidth - buttonWidth - CompactTitlePadding * 2
+    val minTitleWidth = with(LocalDensity.current) { GridTitleFontSize.toDp() * 3 }
+    return titleWidth < minTitleWidth
+}
 
 /**
  * Compact grid item with the title below the cover when it cannot fit beside the resume button.
@@ -88,6 +100,7 @@ fun MangaCompactGridItem(
     title: String? = null,
     onClickContinueReading: (() -> Unit)? = null,
     reserveContinueReadingSpace: Boolean = onClickContinueReading != null,
+    placeTitleBelowCover: Boolean? = null,
     coverAlpha: Float = 1f,
     coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
@@ -140,12 +153,24 @@ fun MangaCompactGridItem(
         }
         if (title == null || !reserveContinueReadingSpace) {
             cover(title)
+        } else if (placeTitleBelowCover != null) {
+            if (placeTitleBelowCover) {
+                Column {
+                    cover(null)
+                    GridItemTitle(
+                        modifier = Modifier.padding(top = 4.dp),
+                        title = title,
+                        highlightQuery = highlightQuery,
+                        style = MaterialTheme.typography.titleSmall,
+                        minLines = 1,
+                    )
+                }
+            } else {
+                cover(title)
+            }
         } else {
             BoxWithConstraints {
-                val buttonWidth = CompactButtonSize + CompactButtonPadding * 2
-                val titleWidth = maxWidth - buttonWidth - CompactTitlePadding * 2
-                val minTitleWidth = with(LocalDensity.current) { GridTitleFontSize.toDp() * 3 }
-                if (titleWidth < minTitleWidth) {
+                if (shouldPlaceCompactTitleBelowCover(maxWidth)) {
                     Column {
                         cover(null)
                         GridItemTitle(
@@ -176,12 +201,7 @@ private fun BoxScope.CoverTextOverlay(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color(0xCC000000),
-                ),
-            )
+            .background(CoverTextOverlayBrush)
             .fillMaxHeight(0.38f)
             .fillMaxWidth()
             .align(Alignment.BottomCenter),

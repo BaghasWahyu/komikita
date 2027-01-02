@@ -46,6 +46,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.presentation.theme.LocalGlassUiEnabled
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.data.library.LibraryUpdateProgress
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -70,6 +71,7 @@ import tachiyomi.i18n.label_download_queue
 import tachiyomi.i18n.updating_category
 import tachiyomi.i18n.updating_library
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.theme.glassSurfaceColor
 
 @Composable
 fun LibraryToolbar(
@@ -201,6 +203,12 @@ private fun LibraryRegularToolbar(
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     val focusManager = LocalFocusManager.current
+    val useGlassUi = LocalGlassUiEnabled.current
+    val searchContainerColor = if (useGlassUi) {
+        glassSurfaceColor(baseColor = MaterialTheme.colorScheme.surfaceContainerLow, alpha = 0.86f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
     Column {
         AppBar(
             titleContent = {
@@ -275,8 +283,8 @@ private fun LibraryRegularToolbar(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    focusedContainerColor = searchContainerColor,
+                    unfocusedContainerColor = searchContainerColor,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 ),
             )
@@ -285,10 +293,10 @@ private fun LibraryRegularToolbar(
                 modifier = Modifier.size(56.dp),
                 shape = MaterialTheme.shapes.medium,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = if (hasFilters) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = when {
+                        hasFilters -> MaterialTheme.colorScheme.primaryContainer
+                        useGlassUi -> glassSurfaceColor(alpha = 0.86f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
                     },
                     contentColor = if (hasFilters) {
                         MaterialTheme.colorScheme.onPrimaryContainer

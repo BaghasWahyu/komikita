@@ -59,6 +59,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GlassCardShape
 import tachiyomi.presentation.core.theme.GlassCoverShape
 import tachiyomi.presentation.core.theme.glassBorder
+import tachiyomi.presentation.core.theme.glassSurfaceColor
 
 @Composable
 internal fun LibraryCollectionHeader(
@@ -180,12 +181,27 @@ private fun ContinueReadingCard(
     val useGlassUi = LocalGlassUiEnabled.current
     val colors = MaterialTheme.colorScheme
     val titleColor = if (useGlassUi) colors.onSurface else colors.onPrimaryContainer
+    val containerColor = if (useGlassUi) {
+        glassSurfaceColor(baseColor = colors.surfaceContainerHigh, alpha = 0.88f)
+    } else {
+        colors.primaryContainer
+    }
+    val backdropTintStart = if (useGlassUi) {
+        glassSurfaceColor(baseColor = colors.surfaceContainerHigh, alpha = 0.72f)
+    } else {
+        colors.surfaceContainerHigh.copy(alpha = 0.72f)
+    }
+    val backdropTintEnd = if (useGlassUi) {
+        glassSurfaceColor(baseColor = colors.surfaceContainerHigh, alpha = 0.88f)
+    } else {
+        colors.surfaceContainerHigh.copy(alpha = 0.86f)
+    }
     Card(
         onClick = onClick,
         modifier = modifier,
         shape = GlassCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = if (useGlassUi) colors.surfaceContainerHigh else colors.primaryContainer,
+            containerColor = containerColor,
             contentColor = titleColor,
         ),
         border = if (useGlassUi) glassBorder() else null,
@@ -194,12 +210,7 @@ private fun ContinueReadingCard(
             if (useGlassUi) {
                 MangaGlassBackdrop(
                     manga = manga.manga,
-                    tint = Brush.horizontalGradient(
-                        listOf(
-                            colors.surfaceContainerHigh.copy(alpha = 0.72f),
-                            colors.surfaceContainerHigh.copy(alpha = 0.86f),
-                        ),
-                    ),
+                    tint = Brush.horizontalGradient(listOf(backdropTintStart, backdropTintEnd)),
                     modifier = Modifier.matchParentSize(),
                 )
             }

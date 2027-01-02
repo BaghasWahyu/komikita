@@ -1,5 +1,11 @@
 package eu.kanade.tachiyomi.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.result.ResultEffect
@@ -42,6 +50,7 @@ data class ActivitySectionEvent(val section: ActivitySection)
 @Composable
 fun ActivityTab() {
     var section by rememberSaveable { mutableStateOf(ActivitySection.Updates) }
+    val haptic = LocalHapticFeedback.current
 
     ResultEffect<ActivitySectionEvent> {
         section = it.section
@@ -50,13 +59,26 @@ fun ActivityTab() {
     val switcher: @Composable () -> Unit = {
         ActivitySectionSwitcher(
             selected = section,
-            onSelect = { section = it },
+            onSelect = { next ->
+                if (next != section) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    section = next
+                }
+            },
         )
     }
 
-    when (section) {
-        ActivitySection.Updates -> UpdatesTab(subHeader = switcher)
-        ActivitySection.History -> HistoryTab(subHeader = switcher)
+    AnimatedContent(
+        targetState = section,
+        transitionSpec = {
+            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+        },
+        label = "ActivitySection",
+    ) { activeSection ->
+        when (activeSection) {
+            ActivitySection.Updates -> UpdatesTab(subHeader = switcher)
+            ActivitySection.History -> HistoryTab(subHeader = switcher)
+        }
     }
 }
 
@@ -69,7 +91,7 @@ private fun ActivitySectionSwitcher(
     val outerShape = RoundedCornerShape(18.dp)
     val pillShape = RoundedCornerShape(14.dp)
     val containerColor = if (useGlassUi) {
-        glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh, alpha = 0.72f)
+        glassSurfaceColor(MaterialTheme.colorScheme.surfaceContainerHigh, alpha = 0.86f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
@@ -114,16 +136,24 @@ private fun ActivitySegmentButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val backgroundColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-    }
-    val textColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val backgroundColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+        },
+        animationSpec = tween(180),
+        label = "ActivitySegmentBg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(180),
+        label = "ActivitySegmentText",
+    )
 
     Box(
         modifier = modifier

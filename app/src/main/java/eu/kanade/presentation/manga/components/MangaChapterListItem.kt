@@ -117,7 +117,7 @@ fun MangaChapterListItem(
             if (thumbnail != null) {
                 AsyncImage(
                     model = thumbnail,
-                    placeholder = ColorPainter(Color(0x1F888888)),
+                    placeholder = ChapterThumbnailPlaceholderPainter,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -279,3 +279,4 @@ private fun swipeAction(
 }
 
 private val swipeActionThreshold = 56.dp
+private val ChapterThumbnailPlaceholderPainter = ColorPainter(Color(0x1F888888))

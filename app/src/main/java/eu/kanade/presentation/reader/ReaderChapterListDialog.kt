@@ -16,23 +16,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
+import kotlinx.coroutines.launch
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ArrowDownward
+import mihon.icons.materialsymbols.rounded.ArrowUpward
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.Circle
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.action_filter_bookmarked
+import tachiyomi.i18n.action_resume
+import tachiyomi.i18n.action_sort
 import tachiyomi.i18n.chapter_progress
 import tachiyomi.i18n.chapters
 import tachiyomi.i18n.unread
@@ -48,11 +60,24 @@ fun ReaderChapterListDialog(
     onChapterSelected: (Long) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    var reversed by remember { mutableStateOf(false) }
+    val displayedChapters = remember(chapters, reversed) {
+        if (reversed) chapters.asReversed() else chapters
+    }
+    val currentIndex = remember(displayedChapters, currentChapterId) {
+        displayedChapters.indexOfFirst { it.id == currentChapterId }
+    }
     val initialIndex = remember(chapters, currentChapterId) {
-        val currentIndex = chapters.indexOfFirst { it.id == currentChapterId }
-        if (currentIndex >= 0) (currentIndex - 2).coerceAtLeast(0) else 0
+        val index = chapters.indexOfFirst { it.id == currentChapterId }
+        if (index >= 0) (index - 2).coerceAtLeast(0) else 0
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    val scope = rememberCoroutineScope()
+    val showJumpToCurrent by remember(currentIndex) {
+        derivedStateOf {
+            currentIndex >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == currentIndex }
+        }
+    }
 
     BoxWithConstraints {
         AdaptiveSheet(
@@ -64,18 +89,60 @@ fun ReaderChapterListDialog(
                     .fillMaxWidth()
                     .navigationBarsPadding(),
             ) {
-                Text(
-                    text = stringResource(MR.strings.chapters),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${stringResource(MR.strings.chapters)} (${chapters.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showJumpToCurrent) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
+                                }
+                            },
+                        ) {
+                            Text(text = stringResource(MR.strings.action_resume))
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            reversed = !reversed
+                            scope.launch {
+                                val nextIndex = if (reversed) {
+                                    chapters.asReversed().indexOfFirst { it.id == currentChapterId }
+                                } else {
+                                    chapters.indexOfFirst { it.id == currentChapterId }
+                                }
+                                if (nextIndex >= 0) {
+                                    listState.scrollToItem((nextIndex - 2).coerceAtLeast(0))
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (reversed) {
+                                MaterialSymbols.Rounded.ArrowUpward
+                            } else {
+                                MaterialSymbols.Rounded.ArrowDownward
+                            },
+                            contentDescription = stringResource(MR.strings.action_sort),
+                        )
+                    }
+                }
                 HorizontalDivider()
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     items(
-                        items = chapters,
+                        items = displayedChapters,
                         key = { it.id },
                     ) { chapter ->
                         val isCurrent = chapter.id == currentChapterId

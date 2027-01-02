@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -129,7 +130,8 @@ private fun Modifier.blurNavigationBackdrop(
     background: Color,
 ): Modifier = drawWithCache {
     val radius = 24.dp.toPx()
-    blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+    val scaledRadius = radius * BLUR_DOWNSCALE
+    blurLayer.renderEffect = BlurEffect(scaledRadius, scaledRadius, TileMode.Clamp)
     val clipPath = if (!barBounds.isEmpty) {
         Path().apply {
             addOutline(shape.createOutline(barBounds.size, layoutDirection, this@drawWithCache))
@@ -147,7 +149,7 @@ private fun Modifier.blurNavigationBackdrop(
         contentLayer.record { this@onDrawWithContent.drawContent() }
         drawLayer(contentLayer)
 
-        // Sample around the floating bar so every edge can blur neighboring content.
+        // Sample around the floating bar at half resolution so blur texture fill-rate drops ~75%.
         val margin = 2 * radius
         val captureLeft = (barBounds.left - margin).coerceAtLeast(0f).roundToInt()
         val captureTop = (barBounds.top - margin).coerceAtLeast(0f).roundToInt()
@@ -157,16 +159,28 @@ private fun Modifier.blurNavigationBackdrop(
         val captureHeight = captureBottom - captureTop
         if (captureWidth <= 0 || captureHeight <= 0) return@onDrawWithContent
 
-        blurLayer.record(size = IntSize(captureWidth, captureHeight)) {
+        val scaledWidth = (captureWidth * BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+        val scaledHeight = (captureHeight * BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+        blurLayer.record(size = IntSize(scaledWidth, scaledHeight)) {
             drawRect(background)
-            translate(left = -captureLeft.toFloat(), top = -captureTop.toFloat()) {
-                drawLayer(contentLayer)
+            scale(scaleX = BLUR_DOWNSCALE, scaleY = BLUR_DOWNSCALE, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+                translate(left = -captureLeft.toFloat(), top = -captureTop.toFloat()) {
+                    drawLayer(contentLayer)
+                }
             }
         }
         clipPath(clipPath) {
             translate(left = captureLeft.toFloat(), top = captureTop.toFloat()) {
-                drawLayer(blurLayer)
+                scale(
+                    scaleX = captureWidth.toFloat() / scaledWidth,
+                    scaleY = captureHeight.toFloat() / scaledHeight,
+                    pivot = androidx.compose.ui.geometry.Offset.Zero,
+                ) {
+                    drawLayer(blurLayer)
+                }
             }
         }
     }
 }
+
+private const val BLUR_DOWNSCALE = 0.5f
